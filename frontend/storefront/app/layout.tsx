@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import '@fontsource-variable/inter'
 import './globals.css'
 import { ErrorReporter } from '@/components/ErrorReporter'
+import { YandexMetrika } from '@/components/YandexMetrika'
 
 const SITE_URL = process.env.SITE_URL ?? 'http://localhost'
 
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         {children}
         <ErrorReporter />
+        <YandexMetrika />
       </body>
     </html>
   )

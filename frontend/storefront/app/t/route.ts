@@ -14,6 +14,19 @@ const VISITOR_TTL_SECONDS = 365 * 24 * 3600
 // просмотров не тот путь, где стоит объяснять клиенту, что он превысил.
 const BEACON_LIMIT_PER_MIN = 60
 
+// Читаем ID в рантайме, чтобы статика и ISR не зависели от окружения сборки.
+export const dynamic = 'force-dynamic'
+
+export function GET(): Response {
+  const value = process.env.YANDEX_METRIKA_COUNTER_ID?.trim() ?? ''
+  const counterId = Number(value)
+  const headers = { 'Cache-Control': 'no-store' }
+  if (!/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(counterId)) {
+    return new Response(null, { status: 204, headers })
+  }
+  return Response.json({ counterId }, { headers })
+}
+
 export async function POST(req: Request): Promise<Response> {
   let shopId = ''
   let albumId = ''

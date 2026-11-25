@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef } from 'react'
 
-// Поиск по названиям альбомов (макет 15). Результаты обновляются по мере
+// Поиск альбомов и подписей фотографий. Результаты обновляются по мере
 // ввода: через паузу в наборе уходим на /{slug}/search?q=… (сервер отдаёт
 // готовую сетку). Без JS остаётся обычная GET-форма по Enter. from — откуда
 // пришли: «Сбросить поиск», крестик и очищенное поле возвращают туда.
@@ -69,10 +69,10 @@ export function SearchForm({ slug, initial, from }: { slug: string; initial?: st
         name="q"
         defaultValue={initial ?? ''}
         onChange={(e) => onInput(e.target.value)}
-        placeholder="Поиск по альбомам"
+        placeholder="Альбом, товар или артикул"
         maxLength={100}
         required
-        aria-label="Поиск по альбомам магазина"
+        aria-label="Поиск по альбомам и подписям фото"
       />
       <input type="hidden" name="from" value={from} />
       {initial && (

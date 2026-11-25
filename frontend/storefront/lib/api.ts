@@ -151,6 +151,13 @@ export function getPublicPhoto(slug: string, albumID: string, photoID: string): 
   )
 }
 
+export function searchPhotos(slug: string, query: string): Promise<{ photos: PhotoPublic[]; query: string } | null> {
+  return getJSON(
+    `/api/v1/public/shops/${encodeURIComponent(slug)}/search?q=${encodeURIComponent(query)}`,
+    slug,
+  )
+}
+
 // Адрес альбома на витрине.
 export function albumHref(shopSlug: string, album: { slug: string }): string {
   return `/${encodeURIComponent(shopSlug)}/${encodeURIComponent(album.slug)}`

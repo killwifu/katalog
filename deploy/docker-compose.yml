@@ -217,6 +217,7 @@ services:
       REDIS_URL: redis://redis:6379
       REVALIDATE_SECRET: ${REVALIDATE_SECRET:-dev-revalidate-secret}
       SITE_URL: ${SITE_URL:-http://localhost}
+      YANDEX_METRIKA_COUNTER_ID: ${YANDEX_METRIKA_COUNTER_ID:-}
       # Ролик «Как это работает» на главной (mp4/webm по прямой ссылке);
       # пусто — обложка без кнопки воспроизведения.
       LANDING_VIDEO_URL: ${LANDING_VIDEO_URL:-}

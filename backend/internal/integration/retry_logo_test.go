@@ -88,6 +88,7 @@ func TestLogoTargetIsolation(t *testing.T) {
 	c := newClient(t)
 	registerUser(c)
 	shop := createShop(c)
+	c.mustJSON("GET", "/api/v1/shops/"+shop.ID+"/logo/status?logo_id="+uuid.NewString(), nil, http.StatusNotFound, nil)
 	album := createAlbum(c, shop.ID)
 	photo := uploadReadyPhoto(t, c, shop.ID, album.ID, makeJPEG(t, 400, 300))
 	c.mustJSON("POST", "/api/v1/shops/"+shop.ID+"/logo/confirm", map[string]string{"logo_id": photo}, http.StatusNotFound, nil)

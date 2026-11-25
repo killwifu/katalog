@@ -44,6 +44,7 @@ const search = load('app/[slug]/search/page.tsx', {
   '@/lib/api': {
     getShopPage: async () => ({ shop: { id: 'shop', name: 'Shop' }, albums: [], tabs: [] }),
     getCategories: async () => [],
+    searchPhotos: async () => ({ photos: [] }),
     loadOrUnavailable: async (fn) => ({ ok: true, data: await fn() }),
     withAlbumCounts: (categories) => categories,
   },

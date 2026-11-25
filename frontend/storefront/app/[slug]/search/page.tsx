@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
-import { getCategories, getShopPage, loadOrUnavailable, withAlbumCounts } from '@/lib/api'
+import { albumHref, getCategories, getShopPage, loadOrUnavailable, searchPhotos, withAlbumCounts } from '@/lib/api'
 import { messageText } from '@/lib/links'
 import { sortAlbums } from '@/lib/sort'
 import { AlbumGrid } from '@/components/AlbumGrid'
@@ -11,10 +11,8 @@ import { EmptyShop } from '@/components/ShopHome'
 import { ShopUnavailable } from '@/components/ShopUnavailable'
 import { TrackView } from '@/components/TrackView'
 
-// Поиск по названиям опубликованных альбомов витрины, без учёта регистра
-// (макет 15 · «Поиск»). Альбомы уже есть в ответе магазина (data cache,
-// тег shop:{slug}) — отдельного запроса к API и к Postgres не нужно.
-// Результаты — той же сеткой, от новых к старым; вкладки не подсвечены.
+// Альбомы ищем по названиям, фотографии — публичным API по подписям.
+// Оба ответа кешируются с тегом магазина; закрытые фото API не возвращает.
 
 type Props = {
   params: { slug: string }
@@ -29,7 +27,7 @@ export function generateMetadata({ searchParams }: Props): Metadata {
 export default async function SearchPage({ params, searchParams }: Props) {
   const { slug } = params
   const query = Array.isArray(searchParams.q) ? searchParams.q[0] : searchParams.q
-  const q = (query ?? '').trim().slice(0, 100)
+  const q = Array.from((query ?? '').replaceAll('\0', '').trim()).slice(0, 100).join('')
   const returnTo = Array.isArray(searchParams.from) ? searchParams.from[0] : searchParams.from
   const base = `/${encodeURIComponent(slug)}`
   // «Сбросить поиск» возвращает на прежнюю вкладку — только внутри витрины.
@@ -39,9 +37,10 @@ export default async function SearchPage({ params, searchParams }: Props) {
       : base
   if (!q) redirect(from)
 
-  const res = await loadOrUnavailable(() => Promise.all([getShopPage(slug), getCategories(slug)]))
+  const res = await loadOrUnavailable(() => Promise.all([getShopPage(slug), getCategories(slug), searchPhotos(slug, q)]))
   if (!res.ok) return <ShopUnavailable payload={res.payload} />
-  const [data, categories] = res.data
+  const [data, categories, matches] = res.data
+  const photos = matches?.photos ?? []
   if (!data) notFound()
   const { shop } = data
   const top = data.albums.filter((a) => !a.parent_id)
@@ -68,7 +67,7 @@ export default async function SearchPage({ params, searchParams }: Props) {
       />
       {top.length === 0 ? (
         <EmptyShop shop={shop} />
-      ) : found.length === 0 ? (
+      ) : found.length === 0 && photos.length === 0 ? (
         <EmptyState
           icon="search"
           title={`Ничего не нашлось по «${q}»`}
@@ -84,11 +83,39 @@ export default async function SearchPage({ params, searchParams }: Props) {
           <div className="cathead cathead--all">
             <h2>Результаты по «{q}»</h2>
             <span>
-              {found.length} {albumsWord(found.length)}
+              {found.length} {albumsWord(found.length)} · фото: {photos.length}
             </span>
             <a href={from}>Сбросить поиск</a>
           </div>
-          <AlbumGrid shopSlug={slug} albums={found} />
+          {found.length > 0 && <AlbumGrid shopSlug={slug} albums={found} />}
+          {photos.length > 0 && (
+            <section className="section" aria-label="Найденные фотографии">
+              <h2 className="section__head">Фото по подписи</h2>
+              <ul className="photo-grid">
+                {photos.map((photo, i) => {
+                  const album = data.albums.find((a) => a.id === photo.album_id)
+                  const href = album ? albumHref(slug, album) : `${base}/a/${encodeURIComponent(photo.album_id)}`
+                  return (
+                    <li className="photo-card" key={photo.id}>
+                      <a className="photo-open" href={`${href}?p=${encodeURIComponent(photo.id)}`}>
+                        <img
+                          src={photo.urls.small}
+                          srcSet={`${photo.urls.small} 500w, ${photo.urls.medium} 800w`}
+                          sizes="(max-width: 640px) 33vw, (max-width: 1199px) 20vw, 186px"
+                          width={photo.width || undefined}
+                          height={photo.height || undefined}
+                          loading={i < 12 ? 'eager' : 'lazy'}
+                          decoding="async"
+                          alt={photo.caption || 'Фото товара'}
+                        />
+                      </a>
+                      <p className="caption">{photo.caption}</p>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          )}
         </>
       )}
     </main>
