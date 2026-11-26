@@ -117,7 +117,11 @@ export function useAuthOptions() {
 
 // «Войти с помощью» — только провайдеры с ключами на сервере. MAX публичного
 // OAuth для сайтов не даёт, его кнопки нет (см. backend/internal/api/oauth.go).
-export function SocialLogin({ intent, disabled }: { intent: SignupIntent; disabled?: boolean }) {
+export function SocialLogin({ intent, disabled, onSignup }: {
+  intent: SignupIntent
+  disabled?: boolean
+  onSignup?: (provider: string) => void
+}) {
   const options = useAuthOptions()
   const providers = options.data?.providers ?? []
   if (providers.length === 0) return null
@@ -125,17 +129,19 @@ export function SocialLogin({ intent, disabled }: { intent: SignupIntent; disabl
     <div>
       <p className="au-or">Войти с помощью</p>
       <div className="au-social">
-        {providers.map((p) => (
-          <a
-            key={p}
-            href={`/api/v1/auth/oauth/${p}/start${intentQuery(intent)}`}
-            aria-label={p === 'yandex' ? 'Войти через Яндекс' : 'Войти через VK'}
-            aria-disabled={disabled}
-            className={disabled ? 'is-off' : undefined}
-          >
-            {p === 'yandex' ? <YandexLogo /> : <VKLogo />}
-          </a>
-        ))}
+        {providers.map((p) => {
+          const name = p === 'yandex' ? 'Яндекс' : 'VK'
+          const logo = p === 'yandex' ? <YandexLogo /> : <VKLogo />
+          return onSignup ? (
+            <button key={p} type="button" disabled={disabled} aria-label={`Зарегистрироваться через ${name}`} onClick={() => onSignup(p)}>
+              {logo}
+            </button>
+          ) : (
+            <a key={p} href={`/api/v1/auth/oauth/${p}/start${intentQuery(intent)}`} aria-label={`Войти через ${name}`}>
+              {logo}
+            </a>
+          )
+        })}
       </div>
     </div>
   )

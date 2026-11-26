@@ -110,7 +110,7 @@ func (q *Queries) CountShopsByOwner(ctx context.Context, ownerID uuid.UUID) (int
 const createShop = `-- name: CreateShop :one
 INSERT INTO shops (owner_id, slug, name, description, contacts, settings)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id
+RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication
 `
 
 type CreateShopParams struct {
@@ -152,6 +152,7 @@ func (q *Queries) CreateShop(ctx context.Context, arg CreateShopParams) (Shop, e
 		&i.TrialEndsAt,
 		&i.LogoID,
 		&i.LogoUploadID,
+		&i.ContactPublication,
 	)
 	return i, err
 }
@@ -185,7 +186,7 @@ func (q *Queries) DropSlugReservation(ctx context.Context, slug string) error {
 }
 
 const getShopByID = `-- name: GetShopByID :one
-SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id FROM shops
+SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication FROM shops
 WHERE id = $1
 `
 
@@ -212,12 +213,13 @@ func (q *Queries) GetShopByID(ctx context.Context, id uuid.UUID) (Shop, error) {
 		&i.TrialEndsAt,
 		&i.LogoID,
 		&i.LogoUploadID,
+		&i.ContactPublication,
 	)
 	return i, err
 }
 
 const getShopForOwner = `-- name: GetShopForOwner :one
-SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id FROM shops
+SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication FROM shops
 WHERE id = $1 AND owner_id = $2
 `
 
@@ -250,6 +252,7 @@ func (q *Queries) GetShopForOwner(ctx context.Context, arg GetShopForOwnerParams
 		&i.TrialEndsAt,
 		&i.LogoID,
 		&i.LogoUploadID,
+		&i.ContactPublication,
 	)
 	return i, err
 }
@@ -277,7 +280,7 @@ func (q *Queries) GetSlugReservation(ctx context.Context, arg GetSlugReservation
 }
 
 const listShopsByOwner = `-- name: ListShopsByOwner :many
-SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id FROM shops
+SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication FROM shops
 WHERE owner_id = $1
 ORDER BY created_at
 `
@@ -312,6 +315,7 @@ func (q *Queries) ListShopsByOwner(ctx context.Context, ownerID uuid.UUID) ([]Sh
 			&i.TrialEndsAt,
 			&i.LogoID,
 			&i.LogoUploadID,
+			&i.ContactPublication,
 		); err != nil {
 			return nil, err
 		}
@@ -361,33 +365,48 @@ func (q *Queries) SetShopLogo(ctx context.Context, arg SetShopLogoParams) error 
 
 const updateShop = `-- name: UpdateShop :one
 UPDATE shops
-SET name        = $3,
-    description = $4,
-    contacts    = $5,
-    settings    = $6,
+SET name        = coalesce($1::text, name),
+    description = coalesce($2::text, description),
+    contacts    = coalesce($3::jsonb, contacts),
+    settings    = coalesce($4::jsonb, settings),
+    contact_publication = CASE
+        WHEN $5::jsonb IS NOT NULL THEN $5::jsonb
+        WHEN ($6::boolean
+            OR ($3::jsonb IS NOT NULL AND $3::jsonb IS DISTINCT FROM contacts))
+            AND NOT (contact_publication ? 'revoked_at')
+        THEN contact_publication || jsonb_build_object('revoked_at', now())
+        ELSE contact_publication
+    END,
     updated_at  = now()
-WHERE id = $1 AND owner_id = $2
-RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id
+WHERE id = $7 AND owner_id = $8
+    AND ($5::jsonb IS NULL OR slug = $9::citext)
+RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication
 `
 
 type UpdateShopParams struct {
-	ID          uuid.UUID `json:"id"`
-	OwnerID     uuid.UUID `json:"owner_id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Contacts    []byte    `json:"contacts"`
-	Settings    []byte    `json:"settings"`
+	Name                     *string   `json:"name"`
+	Description              *string   `json:"description"`
+	Contacts                 []byte    `json:"contacts"`
+	Settings                 []byte    `json:"settings"`
+	ContactPublication       []byte    `json:"contact_publication"`
+	RevokeContactPublication bool      `json:"revoke_contact_publication"`
+	ID                       uuid.UUID `json:"id"`
+	OwnerID                  uuid.UUID `json:"owner_id"`
+	ExpectedSlug             string    `json:"expected_slug"`
 }
 
 // Тенант-изоляция: обновление только владельцем (owner_id из сессии).
 func (q *Queries) UpdateShop(ctx context.Context, arg UpdateShopParams) (Shop, error) {
 	row := q.db.QueryRow(ctx, updateShop,
-		arg.ID,
-		arg.OwnerID,
 		arg.Name,
 		arg.Description,
 		arg.Contacts,
 		arg.Settings,
+		arg.ContactPublication,
+		arg.RevokeContactPublication,
+		arg.ID,
+		arg.OwnerID,
+		arg.ExpectedSlug,
 	)
 	var i Shop
 	err := row.Scan(
@@ -410,15 +429,20 @@ func (q *Queries) UpdateShop(ctx context.Context, arg UpdateShopParams) (Shop, e
 		&i.TrialEndsAt,
 		&i.LogoID,
 		&i.LogoUploadID,
+		&i.ContactPublication,
 	)
 	return i, err
 }
 
 const updateShopSlug = `-- name: UpdateShopSlug :one
 UPDATE shops
-SET slug = $3, slug_changed_at = now(), updated_at = now()
+SET slug = $3, slug_changed_at = now(), updated_at = now(),
+    contact_publication = CASE
+        WHEN contact_publication ? 'revoked_at' THEN contact_publication
+        ELSE contact_publication || jsonb_build_object('revoked_at', now())
+    END
 WHERE id = $1 AND owner_id = $2
-RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id
+RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication
 `
 
 type UpdateShopSlugParams struct {
@@ -452,6 +476,7 @@ func (q *Queries) UpdateShopSlug(ctx context.Context, arg UpdateShopSlugParams) 
 		&i.TrialEndsAt,
 		&i.LogoID,
 		&i.LogoUploadID,
+		&i.ContactPublication,
 	)
 	return i, err
 }

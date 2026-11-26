@@ -76,10 +76,11 @@ const registerRoute = createRoute({
   path: '/register',
   // Тариф с лендинга (lib/signupIntent): ?trial=1 или ?plan=…&period=year.
   // trial — числом: строку «1» роутер записал бы в адрес как %221%22.
-  validateSearch: (s: Record<string, unknown>): { plan?: string; period?: string; trial?: 1 } => ({
+  validateSearch: (s: Record<string, unknown>): { plan?: string; period?: string; trial?: 1; oauth_signup?: 1 } => ({
     ...(typeof s.plan === 'string' ? { plan: s.plan } : {}),
     ...(typeof s.period === 'string' ? { period: s.period } : {}),
     ...(s.trial === 1 || s.trial === '1' ? { trial: 1 as const } : {}),
+    ...(s.oauth_signup === 1 || s.oauth_signup === '1' ? { oauth_signup: 1 as const } : {}),
   }),
   beforeLoad: skipIfSignedIn,
   component: () => <AuthPage mode="register" />,

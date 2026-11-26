@@ -13,15 +13,20 @@ import (
 )
 
 const createOAuthUser = `-- name: CreateOAuthUser :one
-INSERT INTO users (email, email_verified_at)
-VALUES ($1, now())
-RETURNING id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone
+INSERT INTO users (email, email_verified_at, registration_consents)
+VALUES ($1, now(), $2)
+RETURNING id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents
 `
+
+type CreateOAuthUserParams struct {
+	Email                *string `json:"email"`
+	RegistrationConsents []byte  `json:"registration_consents"`
+}
 
 // Аккаунт, созданный входом через внешнего провайдера: почта провайдера
 // подтверждена им самим, пароля нет.
-func (q *Queries) CreateOAuthUser(ctx context.Context, email *string) (User, error) {
-	row := q.db.QueryRow(ctx, createOAuthUser, email)
+func (q *Queries) CreateOAuthUser(ctx context.Context, arg CreateOAuthUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, createOAuthUser, arg.Email, arg.RegistrationConsents)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -33,24 +38,31 @@ func (q *Queries) CreateOAuthUser(ctx context.Context, email *string) (User, err
 		&i.Role,
 		&i.EmailVerifiedAt,
 		&i.Phone,
+		&i.RegistrationConsents,
 	)
 	return i, err
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (email, password_hash, tg_user_id)
-VALUES ($1, $2, $3)
-RETURNING id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone
+INSERT INTO users (email, password_hash, tg_user_id, registration_consents)
+VALUES ($1, $2, $3, $4)
+RETURNING id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents
 `
 
 type CreateUserParams struct {
-	Email        *string     `json:"email"`
-	PasswordHash *string     `json:"password_hash"`
-	TgUserID     pgtype.Int8 `json:"tg_user_id"`
+	Email                *string     `json:"email"`
+	PasswordHash         *string     `json:"password_hash"`
+	TgUserID             pgtype.Int8 `json:"tg_user_id"`
+	RegistrationConsents []byte      `json:"registration_consents"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, createUser, arg.Email, arg.PasswordHash, arg.TgUserID)
+	row := q.db.QueryRow(ctx, createUser,
+		arg.Email,
+		arg.PasswordHash,
+		arg.TgUserID,
+		arg.RegistrationConsents,
+	)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -62,6 +74,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Role,
 		&i.EmailVerifiedAt,
 		&i.Phone,
+		&i.RegistrationConsents,
 	)
 	return i, err
 }
@@ -99,8 +112,32 @@ func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const getOAuthUserByEmail = `-- name: GetOAuthUserByEmail :one
+SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents FROM users
+WHERE email = $1
+FOR UPDATE
+`
+
+func (q *Queries) GetOAuthUserByEmail(ctx context.Context, email *string) (User, error) {
+	row := q.db.QueryRow(ctx, getOAuthUserByEmail, email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.TgUserID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Role,
+		&i.EmailVerifiedAt,
+		&i.Phone,
+		&i.RegistrationConsents,
+	)
+	return i, err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone FROM users
+SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents FROM users
 WHERE email = $1
 `
 
@@ -117,12 +154,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email *string) (User, erro
 		&i.Role,
 		&i.EmailVerifiedAt,
 		&i.Phone,
+		&i.RegistrationConsents,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone FROM users
+SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents FROM users
 WHERE id = $1
 `
 
@@ -139,6 +177,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Role,
 		&i.EmailVerifiedAt,
 		&i.Phone,
+		&i.RegistrationConsents,
 	)
 	return i, err
 }
@@ -248,14 +287,19 @@ func (q *Queries) UpdateUserPhone(ctx context.Context, arg UpdateUserPhoneParams
 
 const verifyUserDropPassword = `-- name: VerifyUserDropPassword :exec
 UPDATE users
-SET email_verified_at = now(), password_hash = NULL, updated_at = now()
+SET email_verified_at = now(), password_hash = NULL, updated_at = now(), registration_consents = $2
 WHERE id = $1
 `
+
+type VerifyUserDropPasswordParams struct {
+	ID                   uuid.UUID `json:"id"`
+	RegistrationConsents []byte    `json:"registration_consents"`
+}
 
 // Привязка входа через провайдера к аккаунту с неподтверждённой почтой:
 // пароль сбрасывается. Иначе чужой человек мог заранее зарегистрировать
 // адрес владельца со своим паролем и сохранить доступ после его входа.
-func (q *Queries) VerifyUserDropPassword(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, verifyUserDropPassword, id)
+func (q *Queries) VerifyUserDropPassword(ctx context.Context, arg VerifyUserDropPasswordParams) error {
+	_, err := q.db.Exec(ctx, verifyUserDropPassword, arg.ID, arg.RegistrationConsents)
 	return err
 }

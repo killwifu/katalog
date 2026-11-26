@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, errorText, type ShopContacts } from '../api'
+import { api, ApiError, errorText, type ShopContacts } from '../api'
 import { useUnsavedGuard } from '../lib/useUnsavedGuard'
 import { useShop } from './AppLayout'
 import { Toast } from './Toast'
@@ -59,38 +59,68 @@ export function ContactsPage() {
   const shop = useShop()
   const queryClient = useQueryClient()
   const current = useQuery({ queryKey: ['shop', shop.id], queryFn: () => api.getShop(shop.id) })
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
 
   const [draft, setDraft] = useState<ShopContacts | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [fullName, setFullName] = useState<string | null>(null)
+  const [consent, setConsent] = useState<boolean | null>(null)
   // Ошибки показываем после ухода с поля или попытки сохранить.
   const [touched, setTouched] = useState<Partial<Record<Key, boolean>>>({})
   const [toast, setToast] = useState(false)
   const contacts = draft ?? current.data?.contacts ?? {}
   const settings = current.data?.settings ?? {}
   const messageValue = message ?? settings.msg_template ?? ''
+  const publication = current.data?.contact_publication
+  const version = publication?.document_version ?? ''
+  const name = fullName ?? publication?.full_name ?? ''
+  const detailsChanged = draft !== null || fullName !== null
+  const accepted = consent ?? (!detailsChanged && Boolean(publication?.published))
+  const value = (k: Key) => (contacts[k] ?? '').trim()
+  const errors = Object.fromEntries(CHANNELS.map((c) => [c.key, value(c.key) ? c.check(value(c.key)) : ''])) as Record<Key, string>
+  const filled = CHANNELS.filter((c) => value(c.key))
+  const shown = filled.filter((c) => !errors[c.key])
+  const hasErrors = shown.length !== filled.length
+  const nameParts = name.trim().split(/\s+/u)
+  const nameIsValid = nameParts.length >= 2 && nameParts.slice(0, 2).every((part) => /\p{L}/u.test(part))
+  const canPublish = Boolean(version && me.data?.email_verified && accepted && nameIsValid && shown.length && !hasErrors)
+  const clearContacts = draft !== null && filled.length === 0 && fullName === null
+  const revoke = Boolean(publication?.published && (consent === false || clearContacts))
+  const publish = canPublish && (detailsChanged || consent === true)
+  const dirty = detailsChanged || message !== null || consent !== null
+  const messageOnly = !detailsChanged && consent === null && message !== null
+  const canSave = !hasErrors && (publish || revoke || clearContacts || messageOnly)
 
   const save = useMutation({
-    mutationFn: async () => {
-      if (draft !== null) {
-        // Пробелы по краям — частая ошибка копирования ссылки.
-        const clean = Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, (v ?? '').trim()]))
-        await api.updateContacts(shop.id, clean)
-      }
-      if (message !== null) await api.updateSettings(shop.id, { ...settings, msg_template: message.trim() })
-    },
-    onSuccess: () => {
+    mutationFn: () => api.updateContacts(shop.id, {
+      ...(draft !== null || publish ? {
+        contacts: Object.fromEntries(shown.map((channel) => [channel.key, value(channel.key)])),
+      } : {}),
+      ...(message !== null ? { settings: { ...settings, msg_template: message.trim() } } : {}),
+      contact_publication: publish
+        ? { accepted: true, full_name: name.trim(), document_version: version, shop_url: publication?.shop_url ?? '' }
+        : revoke ? { accepted: false } : undefined,
+    }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['shop', shop.id], updated)
       setDraft(null)
       setMessage(null)
+      setFullName(null)
+      setConsent(null)
       setTouched({})
       setToast(true)
-      void queryClient.invalidateQueries({ queryKey: ['shop', shop.id] })
       void queryClient.invalidateQueries({ queryKey: ['shops'] })
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && ['contact_consent_changed', 'contact_scope_changed'].includes(error.code)) {
+        setConsent(null)
+        void queryClient.invalidateQueries({ queryKey: ['shop', shop.id] })
+      }
     },
   })
 
   // Хуки до ранних return: иначе на втором рендере порядок хуков меняется
   // и страница падает целиком (React #310).
-  const dirty = draft !== null || message !== null
   useUnsavedGuard(dirty)
   useEffect(() => {
     if (!toast) return
@@ -101,20 +131,13 @@ export function ContactsPage() {
   if (current.isPending) return <p className="text-ink-2">Загрузка…</p>
   if (current.isError) return <p className="text-danger" role="alert">Не удалось загрузить контакты.</p>
 
-  const value = (k: Key) => (contacts[k] ?? '').trim()
-  const errors = Object.fromEntries(CHANNELS.map((c) => [c.key, value(c.key) ? c.check(value(c.key)) : ''])) as Record<Key, string>
-  const filled = CHANNELS.filter((c) => value(c.key))
-  // В превью — только каналы, которые на витрине действительно заработают.
-  const shown = filled.filter((c) => !errors[c.key])
-  const hasErrors = CHANNELS.some((c) => errors[c.key])
-
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (hasErrors) {
       setTouched(Object.fromEntries(CHANNELS.map((c) => [c.key, true])))
       return
     }
-    save.mutate()
+    if (canSave && !save.isPending) save.mutate()
   }
 
   return (
@@ -122,18 +145,21 @@ export function ContactsPage() {
       <div className="ocs__head">
         <h1>Контакты</h1>
         <p>
-          Кнопки, по которым покупатель напишет вам с витрины. Заполните хотя бы один канал — без него каталог не
-          приводит заявок, а значит не работает.
+          По этим кнопкам покупатели смогут написать вам с витрины. Для публикации заполните хотя бы один канал связи.
         </p>
       </div>
 
       {/* Плашка не исчезает при вводе, а меняет тон: иначе форма прыгает
           вверх под курсором ровно в тот момент, когда продавец целится
           в следующее поле. */}
-      <div className={`alert ocs__alert ${filled.length === 0 ? 'alert--warn' : 'alert--info'}`}>
+      <div className={`alert ocs__alert ${publication?.published && !detailsChanged && !revoke ? 'alert--info' : 'alert--warn'}`}>
         {filled.length === 0
           ? 'Не заполнено ни одного канала — покупатели не смогут вам написать.'
-          : `Каналов заполнено: ${filled.length}.`}
+          : publication?.published && !detailsChanged && !revoke
+            ? `Каналов опубликовано: ${filled.length}.`
+            : publication?.published
+              ? 'Изменения вступят в силу после сохранения.'
+              : 'Контакты не опубликованы. Укажите ФИО и подтвердите согласие, чтобы опубликовать их на витрине.'}
       </div>
 
       <div className="ocs__cols">
@@ -146,7 +172,10 @@ export function ContactsPage() {
                 <input
                   className="ocs__inp"
                   value={contacts[c.key] ?? ''}
-                  onChange={(e) => setDraft({ ...contacts, [c.key]: e.target.value })}
+                  onChange={(e) => {
+                    setDraft({ ...contacts, [c.key]: e.target.value })
+                    setConsent(null)
+                  }}
                   onBlur={() => setTouched((t) => ({ ...t, [c.key]: true }))}
                   placeholder={c.placeholder}
                   maxLength={200}
@@ -180,16 +209,6 @@ export function ContactsPage() {
             </small>
           </label>
 
-          <button type="submit" className="btn btn--primary btn--pill ocs__save" disabled={!dirty || save.isPending}>
-            {save.isPending ? 'Сохраняю…' : 'Сохранить'}
-          </button>
-          {/* Причину называем: «Не удалось сохранить» на номере через 8
-              оставляло продавца гадать, что не так с «правильным» номером. */}
-          {save.isError && (
-            <p className="hint hint--err" role="alert">
-              {errorText(save.error)}
-            </p>
-          )}
         </div>
 
         <div className="ocs__card ocs__preview">
@@ -210,6 +229,52 @@ export function ContactsPage() {
                 не подставляется, Авито откроет ваш профиль.
               </p>
             </>
+          )}
+          <label className="ocs__field">
+            <span>Фамилия, имя, отчество</span>
+            <input
+              className="ocs__inp"
+              autoComplete="name"
+              placeholder="Введите ФИО"
+              maxLength={200}
+              value={name}
+              onChange={(e) => {
+                setFullName(e.target.value)
+                setConsent(null)
+              }}
+              aria-describedby="contact-name-hint"
+            />
+            <small id="contact-name-hint">Для публикации контактов. Покупатели не увидят ваше ФИО.</small>
+          </label>
+          {version ? (
+            <div className="ocs__consent">
+              <input
+                id="contact-consent"
+                type="checkbox"
+                checked={accepted}
+                onChange={(e) => setConsent(e.target.checked)}
+                aria-describedby="contact-consent-scope"
+              />
+              <div id="contact-consent-scope">
+                <label htmlFor="contact-consent">Даю согласие на распространение указанных контактов на страницах моей витрины. Условия и запреты не установлены.</label>
+                <p className="ocs__lead">Витрина {publication?.shop_url}. Для оформления согласия используется подтверждённая почта{me.data?.email && me.data.email_verified ? ` ${me.data.email}` : ''}.</p>
+                <a href="/legal/consent-public" target="_blank" rel="noopener noreferrer">Текст согласия</a>
+                {!me.data?.email_verified && <p className="ocs__lead">Для публикации подтвердите почту.</p>}
+              </div>
+            </div>
+          ) : (
+            <p className="ocs__lead">Документ согласия пока недоступен.</p>
+          )}
+        </div>
+
+        <div className="ocs__contact-actions">
+          <button type="submit" className="btn btn--primary btn--pill ocs__save" disabled={!canSave || save.isPending}>
+            {save.isPending ? 'Сохраняю…' : 'Сохранить'}
+          </button>
+          {save.isError && (
+            <p className="hint hint--err" role="alert">
+              {errorText(save.error)}
+            </p>
           )}
         </div>
       </div>

@@ -724,25 +724,26 @@ type Section struct {
 }
 
 type Shop struct {
-	ID            uuid.UUID          `json:"id"`
-	OwnerID       uuid.UUID          `json:"owner_id"`
-	Slug          string             `json:"slug"`
-	Name          string             `json:"name"`
-	Description   string             `json:"description"`
-	Contacts      []byte             `json:"contacts"`
-	Settings      []byte             `json:"settings"`
-	Status        ShopStatus         `json:"status"`
-	Plan          ShopPlan           `json:"plan"`
-	StorageUsed   int64              `json:"storage_used"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	BillingState  BillingState       `json:"billing_state"`
-	PaidUntil     pgtype.Timestamptz `json:"paid_until"`
-	SlugChangedAt pgtype.Timestamptz `json:"slug_changed_at"`
-	MediaRev      int32              `json:"media_rev"`
-	TrialEndsAt   pgtype.Timestamptz `json:"trial_ends_at"`
-	LogoID        uuid.NullUUID      `json:"logo_id"`
-	LogoUploadID  uuid.NullUUID      `json:"logo_upload_id"`
+	ID                 uuid.UUID          `json:"id"`
+	OwnerID            uuid.UUID          `json:"owner_id"`
+	Slug               string             `json:"slug"`
+	Name               string             `json:"name"`
+	Description        string             `json:"description"`
+	Contacts           []byte             `json:"contacts"`
+	Settings           []byte             `json:"settings"`
+	Status             ShopStatus         `json:"status"`
+	Plan               ShopPlan           `json:"plan"`
+	StorageUsed        int64              `json:"storage_used"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	BillingState       BillingState       `json:"billing_state"`
+	PaidUntil          pgtype.Timestamptz `json:"paid_until"`
+	SlugChangedAt      pgtype.Timestamptz `json:"slug_changed_at"`
+	MediaRev           int32              `json:"media_rev"`
+	TrialEndsAt        pgtype.Timestamptz `json:"trial_ends_at"`
+	LogoID             uuid.NullUUID      `json:"logo_id"`
+	LogoUploadID       uuid.NullUUID      `json:"logo_upload_id"`
+	ContactPublication []byte             `json:"contact_publication"`
 }
 
 type Subscription struct {
@@ -772,15 +773,16 @@ type Tab struct {
 }
 
 type User struct {
-	ID              uuid.UUID          `json:"id"`
-	Email           *string            `json:"email"`
-	PasswordHash    *string            `json:"password_hash"`
-	TgUserID        pgtype.Int8        `json:"tg_user_id"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	Role            UserRole           `json:"role"`
-	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
-	Phone           *string            `json:"phone"`
+	ID                   uuid.UUID          `json:"id"`
+	Email                *string            `json:"email"`
+	PasswordHash         *string            `json:"password_hash"`
+	TgUserID             pgtype.Int8        `json:"tg_user_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	Role                 UserRole           `json:"role"`
+	EmailVerifiedAt      pgtype.Timestamptz `json:"email_verified_at"`
+	Phone                *string            `json:"phone"`
+	RegistrationConsents []byte             `json:"registration_consents"`
 }
 
 type UserIdentity struct {

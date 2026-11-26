@@ -77,34 +77,34 @@ const ANALYTICS = [
   { icon: ChartColumn, title: '30 дней истории', text: 'Любой период внутри месяца' },
 ]
 
-// Макет витрины на первом экране. Фотографий из макета в репозитории нет —
-// обложки нарисованы цветными градиентами в тон снимкам.
+// Обложки альбомов из превью витрины в макете лендинга.
 const SHOP_ALBUMS: [string, number, string][] = [
-  ['Одежда', 48, '#e8b4b0,#c98e8a'],
-  ['Искусство', 16, '#c9a27a,#8a5a3c'],
-  ['Недвижимость', 12, '#9cc58f,#5f8f5a'],
-  ['Торты', 22, '#f1d9c4,#d7a98a'],
-  ['Автомобили', 9, '#d9534f,#7a1f1d'],
-  ['Ремесло', 27, '#c7d3df,#7d93a8'],
-  ['Мебель', 31, '#b9a089,#6f5a48'],
-  ['Выпечка', 18, '#e0b26b,#a8692e'],
+  ['Одежда', 48, 'clothes'],
+  ['Искусство', 16, 'art'],
+  ['Недвижимость', 12, 'real-estate'],
+  ['Торты', 22, 'cakes'],
+  ['Автомобили', 9, 'cars'],
+  ['Ремесло', 27, 'crafts'],
+  ['Мебель', 31, 'furniture'],
+  ['Выпечка', 18, 'baking'],
 ]
 const PHONE_ALBUMS: [string, number, string][] = [
-  ['Букеты', 24, '#9fc27c,#c9577a'],
-  ['Аксессуары', 35, '#5a5a5a,#1f1f1f'],
-  ['Услуги', 14, '#e9c6b2,#b07f66'],
-  ['Выпечка', 18, '#d99a4e,#8a4f1d'],
-  ['Мебель', 31, '#b9a089,#6f5a48'],
-  ['Одежда', 48, '#e8b4b0,#c98e8a'],
+  ['Букеты', 24, 'bouquets'],
+  ['Аксессуары', 35, 'accessories'],
+  ['Услуги', 14, 'services'],
+  ['Выпечка', 18, 'baking'],
+  ['Мебель', 31, 'furniture'],
+  ['Одежда', 48, 'clothes'],
 ]
 const CHANNELS = ['telegram', 'whatsapp', 'vk', 'max', 'avito'] as const
 
 function Albums({ list }: { list: [string, number, string][] }) {
   return (
     <div className={s.mAlbums}>
-      {list.map(([title, n, g]) => (
+      {list.map(([title, n, cover]) => (
         <div key={title}>
-          <div className={s.mCover} style={{ background: `linear-gradient(135deg,${g})` }}>
+          <div className={s.mCover}>
+            <img src={`/landing/${cover}.webp`} alt="" />
             <span>{n} фото</span>
           </div>
           <b>{title}</b>
@@ -144,22 +144,6 @@ function ShopHead({ tabs }: { tabs: string[] }) {
   )
 }
 
-// Обложка ролика: условная доска с карточками, как на кадре макета.
-const videoCover = (
-  <div className={s.cover} aria-hidden="true">
-    <div className={s.board}>
-      {[5, 6, 4].map((n, col) => (
-        <div key={col} className={s.boardCol}>
-          <i />
-          {Array.from({ length: n }, (_, i) => (
-            <span key={i} style={{ background: ['#7c5cff', '#2bb673', '#f5b83d', '#e5484d', '#2547ce'][(i + col) % 5] }} />
-          ))}
-        </div>
-      ))}
-    </div>
-  </div>
-)
-
 // Линии графика посещаемости (виньетка, не данные).
 const VIEWS = [40, 46, 43, 52, 47, 55, 50, 58, 54, 62, 66, 61, 70, 64, 72, 68, 78, 74, 70, 80, 84, 79, 88, 86, 92]
 const UNIQUE = [14, 15, 15, 17, 16, 17, 18, 18, 19, 19, 21, 20, 21, 22, 21, 22, 23, 22, 24, 24, 25, 24, 26, 26, 27]
@@ -173,7 +157,7 @@ const SHARE: [(typeof CHANNELS)[number], string, number, string][] = [
 ]
 
 export default function HomePage() {
-  const video = process.env.LANDING_VIDEO_URL ?? ''
+  const video = process.env.LANDING_VIDEO_URL || '/landing/vuad-promo.mp4'
   return (
     <main>
       <section className={s.hero}>
@@ -247,7 +231,7 @@ export default function HomePage() {
             заказы — и о том, как наш сервис помогает с ними справиться.
           </p>
           <div className={s.videoCard}>
-            <VideoCard src={video} cover={videoCover} />
+            <VideoCard src={video} />
           </div>
         </div>
       </section>

@@ -2,7 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, Gift, Info } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { api, ApiError, errorText, type SignupIntent } from '../api'
+import { api, ApiError, API_ERRORS, errorText, type RegistrationChoices, type SignupIntent } from '../api'
 import { takeFlash } from '../lib/flash'
 import { PLAN_NAMES } from '../lib/plans'
 import { clearIntent, readIntent } from '../lib/signupIntent'
@@ -21,8 +21,13 @@ export function setRegistrationDraft(d: { email: string; password: string }) {
 const LOCK_TEXT = 'Слишком много попыток входа. Попробуйте снова через 15 минут или восстановите пароль.'
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
-  return mode === 'register' ? <RegisterPage /> : <LoginPage />
+  if (mode === 'login') return <LoginPage />
+  return new URLSearchParams(location.search).get('oauth_signup') === '1'
+    ? <OAuthSignupPage />
+    : <RegisterPage />
 }
+
+const initialChoices: RegistrationChoices = { offer_accepted: false, mailing_opt_in: false, mailing_data_opt_in: false }
 
 // Макет 04 · «Регистрация».
 function RegisterPage() {
@@ -34,7 +39,8 @@ function RegisterPage() {
   })
   const [email, setEmail] = useState(initial?.email ?? '')
   const [password, setPassword] = useState(initial?.password ?? '')
-  const [errors, setErrors] = useState<{ email?: ReactNode; password?: string; form?: string }>({})
+  const [choices, setChoices] = useState(initialChoices)
+  const [errors, setErrors] = useState<{ email?: ReactNode; password?: string; offer?: string; form?: string }>({})
   const [busy, setBusy] = useState(false)
   // Обычная регистрация (без тарифа в адресе) — на Бесплатном: тариф,
   // запомненный с прошлого визита на лендинг, не подхватываем.
@@ -49,11 +55,12 @@ function RegisterPage() {
     const next: typeof errors = {}
     if (!EMAIL_RE.test(email.trim())) next.email = 'Проверьте адрес почты — похоже, в нём ошибка'
     if (password.length < 8) next.password = 'Пароль должен быть не короче 8 символов'
+    if (!choices.offer_accepted) next.offer = API_ERRORS.offer_required
     setErrors(next)
-    if (next.email || next.password) return
+    if (next.email || next.password || next.offer) return
     setBusy(true)
     try {
-      await api.register(email.trim(), password, intent)
+      await api.register(email.trim(), password, choices, intent)
       setRegistrationDraft({ email: email.trim(), password })
       void navigate({ to: '/check-email' })
     } catch (err) {
@@ -71,8 +78,25 @@ function RegisterPage() {
         })
       } else if (code === 'invalid_email') setErrors({ email: 'Проверьте адрес почты — похоже, в нём ошибка' })
       else if (code === 'weak_password' || code === 'password_too_long') setErrors({ password: errorText(err) })
+      else if (code === 'offer_required') setErrors({ offer: errorText(err) })
       else setErrors({ form: errorText(err) })
     } finally {
+      setBusy(false)
+    }
+  }
+
+  const signUpWith = async (provider: string) => {
+    if (!choices.offer_accepted) {
+      setErrors({ offer: API_ERRORS.offer_required })
+      return
+    }
+    setErrors({})
+    setBusy(true)
+    try {
+      const result = await api.startOAuthRegistration(provider, choices, intent)
+      location.assign(result.redirect_url)
+    } catch (err) {
+      setErrors({ form: errorText(err) })
       setBusy(false)
     }
   }
@@ -115,17 +139,86 @@ function RegisterPage() {
             }}
           />
         </div>
+        <RegistrationConsentFields choices={choices} onChange={setChoices} error={choices.offer_accepted ? undefined : errors.offer} disabled={busy} />
         <button type="submit" className="btn btn--primary au-btn" disabled={busy}>
           Создать аккаунт
         </button>
-        <SocialLogin intent={intent} />
-        <p className="au-legal">
-          Нажимая «Создать аккаунт», вы принимаете условия{' '}
-          <a href="/terms" target="_blank" rel="noopener" className="lnk">оферты</a> и{' '}
-          <a href="/privacy" target="_blank" rel="noopener" className="lnk">политики конфиденциальности</a>
-        </p>
+        <SocialLogin intent={intent} disabled={busy} onSignup={(provider) => void signUpWith(provider)} />
       </form>
     </AuthShell>
+  )
+}
+
+function OAuthSignupPage() {
+  const [choices, setChoices] = useState(initialChoices)
+  const [offerError, setOfferError] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!choices.offer_accepted) {
+      setOfferError(true)
+      return
+    }
+    setError('')
+    setBusy(true)
+    try {
+      const result = await api.completeOAuthRegistration(choices)
+      location.assign(result.redirect_url)
+    } catch (err) {
+      setError(errorText(err))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthShell aside={<Link to="/login" className="lnk">Вернуться ко входу</Link>}>
+      <form onSubmit={(e) => void submit(e)} noValidate className="au__form">
+        <AuthHead title="Завершите регистрацию" />
+        {error && <Alert>{error}</Alert>}
+        <RegistrationConsentFields choices={choices} onChange={setChoices} error={offerError && !choices.offer_accepted ? API_ERRORS.offer_required : undefined} disabled={busy} />
+        <button type="submit" className="btn btn--primary au-btn" disabled={busy}>Создать аккаунт</button>
+      </form>
+    </AuthShell>
+  )
+}
+
+function RegistrationConsentFields({ choices, onChange, error, disabled }: {
+  choices: RegistrationChoices
+  onChange: (choices: RegistrationChoices) => void
+  error?: string
+  disabled: boolean
+}) {
+  return (
+    <fieldset className="au-consents" aria-label="Согласия при регистрации" disabled={disabled}>
+      <label>
+        <input type="checkbox" required checked={choices.offer_accepted}
+          aria-invalid={Boolean(error)} aria-describedby={error ? 'signup-offer-error' : undefined}
+          onChange={(e) => onChange({ ...choices, offer_accepted: e.currentTarget.checked })} />
+        <span>Принимаю условия публичной оферты <small>(обязательно)</small></span>
+      </label>
+      {error && <p id="signup-offer-error" className="au-msg au-msg--err" role="alert">{error}</p>}
+      <label>
+        <input type="checkbox" checked={choices.mailing_opt_in}
+          onChange={(e) => onChange({ ...choices, mailing_opt_in: e.currentTarget.checked })} />
+        <span>Хочу получать рекламные письма ВУАД</span>
+      </label>
+      <label>
+        <input type="checkbox" checked={choices.mailing_data_opt_in}
+          onChange={(e) => onChange({ ...choices, mailing_data_opt_in: e.currentTarget.checked })} />
+        <span>Согласен на обработку моих данных для рекламной рассылки</span>
+      </label>
+      <p className="au-legal">
+        <a href="/terms" target="_blank" rel="noopener" className="lnk">Оферта</a>
+        {' · '}
+        <a href="/privacy" target="_blank" rel="noopener" className="lnk">Политика обработки данных</a>
+        {' · '}
+        <a href="/legal/consent-mailing" target="_blank" rel="noopener" className="lnk">Документы рассылки</a>
+        {' · '}
+        <a href="/legal" target="_blank" rel="noopener" className="lnk">Все документы</a>
+      </p>
+    </fieldset>
   )
 }
 

@@ -309,7 +309,7 @@ func TestEmailVerification(t *testing.T) {
 	c := newClient(t)
 	email := uniqueEmail()
 	c.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": email, "password": "password123"}, http.StatusCreated, nil)
+		registrationPayload(email, "password123"), http.StatusCreated, nil)
 
 	msg := waitEmail(t, email, "Подтвердите почту")
 	token := extractToken(t, msg.Text, "/app/verify-email?token=")

@@ -7,6 +7,12 @@ const nextConfig = {
   // next/image не используется (свои WebP-деривативы + <img srcset>);
   // выключаем оптимизатор, чтобы не держать лишнюю поверхность атаки.
   images: { unoptimized: true },
+  async redirects() {
+    return [
+      { source: '/content-policy', destination: '/terms#section-4', permanent: true },
+      { source: '/legal/privacy', destination: '/privacy', permanent: true },
+    ]
+  },
 }
 
 export default nextConfig

@@ -35,12 +35,12 @@ const (
 )
 
 type publicShopResponse struct {
-	ID          string          `json:"id"`
-	Slug        string          `json:"slug"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Contacts    json.RawMessage `json:"contacts"`
-	MsgTemplate string          `json:"msg_template"`
+	ID          string            `json:"id"`
+	Slug        string            `json:"slug"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Contacts    map[string]string `json:"contacts"`
+	MsgTemplate string            `json:"msg_template"`
 	// LogoURL — логотип витрины (Настройки · «Витрина»); пусто — инициалы.
 	LogoURL string `json:"logo_url,omitempty"`
 }
@@ -117,13 +117,16 @@ func (a *API) toPublicShopResponse(s db.Shop) publicShopResponse {
 	var settings struct {
 		MsgTemplate string `json:"msg_template"`
 	}
-	_ = json.Unmarshal(s.Settings, &settings)
+	contacts := a.publicShopContacts(s)
+	if len(contacts) > 0 {
+		_ = json.Unmarshal(s.Settings, &settings)
+	}
 	return publicShopResponse{
 		ID:          s.ID.String(),
 		Slug:        s.Slug,
 		Name:        s.Name,
 		Description: s.Description,
-		Contacts:    json.RawMessage(s.Contacts),
+		Contacts:    contacts,
 		MsgTemplate: settings.MsgTemplate,
 		LogoURL:     a.logoURL(s),
 	}
@@ -176,7 +179,7 @@ func (a *API) publicShopFromURL(w http.ResponseWriter, r *http.Request) (db.Shop
 			"message": "shop is temporarily unavailable",
 			"shop": map[string]any{
 				"name":     shop.Name,
-				"contacts": json.RawMessage(shop.Contacts),
+				"contacts": a.publicShopContacts(shop),
 			},
 		})
 		return db.Shop{}, false

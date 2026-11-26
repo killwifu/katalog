@@ -11,6 +11,12 @@ export const API_ERRORS: Record<string, string> = {
   invalid_telegram: 'Telegram: ник из латиницы, цифр и _ или ссылка вида t.me/ник',
   invalid_whatsapp: 'WhatsApp: номер в международном формате, только цифры — например 79991234567',
   invalid_avito: 'Авито: только ссылка на профиль или магазин — avito.ru/user/… или avito.ru/brands/…',
+  invalid_contact_name: 'Укажите фамилию и имя. Отчество укажите при наличии.',
+  invalid_contact_consent: 'Не удалось записать согласие. Попробуйте ещё раз.',
+  contact_channel_required: 'Заполните хотя бы один канал связи.',
+  contact_consent_unavailable: 'Документ согласия пока недоступен.',
+  contact_consent_changed: 'Текст согласия обновился. Прочитайте его и подтвердите снова.',
+  contact_scope_changed: 'Адрес витрины изменился. Проверьте его и подтвердите согласие снова.',
   invalid_phone: 'Телефон: от 10 до 15 цифр',
   logo_too_large: 'Логотип больше 10 МБ — выберите файл поменьше',
   invalid_name: 'Укажите название',
@@ -41,6 +47,8 @@ export const API_ERRORS: Record<string, string> = {
   shop_limit: 'На один аккаунт — не больше 5 магазинов',
   invalid_token: 'Ссылка недействительна или устарела',
   email_taken: 'Эта почта уже зарегистрирована',
+  offer_required: 'Примите условия публичной оферты, чтобы создать аккаунт.',
+  oauth_signup_expired: 'Время подтверждения истекло. Войдите через внешний сервис ещё раз.',
   invalid_email: 'Проверьте адрес почты — похоже, в нём ошибка',
   same_email: 'Это и есть текущая почта',
   resend_too_soon: 'Письмо уже отправлено — повторить можно через минуту',
@@ -116,6 +124,11 @@ export type User = {
 
 // Тариф, с которым продавец пришёл на регистрацию (см. lib/signupIntent).
 export type SignupIntent = { plan?: Plan; period?: BillingPeriod; trial?: boolean }
+export type RegistrationChoices = {
+  offer_accepted: boolean
+  mailing_opt_in: boolean
+  mailing_data_opt_in: boolean
+}
 
 export type AuthOptions = {
   providers: ('yandex' | 'vk')[]
@@ -171,6 +184,7 @@ export type Shop = {
   storage_max: number
   max_photos: number
   contacts: ShopContacts
+  contact_publication: { full_name: string; document_version: string; published: boolean; shop_url: string }
   settings: ShopSettings
   // Когда адрес можно будет сменить снова; null — можно сейчас.
   // Срок считает сервер: повторять правило здесь значит разойтись с ним.
@@ -188,6 +202,10 @@ export type ShopContacts = {
   max?: string
   avito?: string
 }
+
+type ContactPublication =
+  | { accepted: true; full_name: string; document_version: string; shop_url: string }
+  | { accepted: false }
 
 export type ShopSettings = {
   msg_template?: string
@@ -385,8 +403,12 @@ export type ShopStats = {
 }
 
 export const api = {
-  register: (email: string, password: string, intent: SignupIntent = {}) =>
-    request<User>('POST', '/auth/register', { email, password, ...intent }),
+  register: (email: string, password: string, choices: RegistrationChoices, intent: SignupIntent) =>
+    request<User>('POST', '/auth/register', { email, password, ...choices, ...intent }),
+  startOAuthRegistration: (provider: string, choices: RegistrationChoices, intent: SignupIntent) =>
+    request<{ redirect_url: string }>('POST', `/auth/oauth/${provider}/start`, { ...choices, ...intent }),
+  completeOAuthRegistration: (choices: RegistrationChoices) =>
+    request<{ redirect_url: string }>('POST', '/auth/oauth/complete', choices),
   cancelRegistration: () => request<void>('POST', '/auth/register/cancel', {}),
   resendVerification: (intent: SignupIntent = {}) =>
     request<void>('POST', '/auth/verify-email/resend', intent),
@@ -431,8 +453,11 @@ export const api = {
   getShop: (shopId: string) => request<Shop>('GET', `/shops/${shopId}`),
   updateShop: (shopId: string, patch: { name?: string; description?: string; slug?: string }) =>
     request<Shop>('PATCH', `/shops/${shopId}`, patch),
-  updateContacts: (shopId: string, contacts: ShopContacts) =>
-    request<Shop>('PATCH', `/shops/${shopId}`, { contacts }),
+  updateContacts: (shopId: string, patch: {
+    contacts?: ShopContacts
+    settings?: ShopSettings
+    contact_publication?: ContactPublication
+  }) => request<Shop>('PATCH', `/shops/${shopId}`, patch),
   updateSettings: (shopId: string, settings: ShopSettings) =>
     request<Shop>('PATCH', `/shops/${shopId}`, { settings }),
 

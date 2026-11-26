@@ -162,7 +162,8 @@ func TestOAuthLinkFromSettings(t *testing.T) {
 	}
 
 	social := newClient(t)
-	oauthLogin(t, social, "vk", "", fmt.Sprintf("vk-pw-%d", clientSeq.Add(1)), "")
+	oauthLogin(t, social, "vk", "", fmt.Sprintf("vk-pw-%d", clientSeq.Add(1)), "",
+		map[string]any{"offer_accepted": true})
 	social.mustJSON("DELETE", "/api/v1/auth/me", map[string]string{"password": ""}, http.StatusBadRequest, nil)
 	social.mustJSON("POST", "/api/v1/auth/password/change", map[string]string{"new_password": "new-password-1"}, http.StatusNoContent, nil)
 	social.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &me)

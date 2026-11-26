@@ -347,10 +347,15 @@ select.inp:disabled { background-color: var(--color-surface-alt); }
 .au-or { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--color-ink-3); }
 .au-or::before, .au-or::after { content: ""; flex: 1; height: 1px; background: var(--color-line); }
 .au-social { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; margin-top: 14px; }
-.au-social a { display: flex; align-items: center; justify-content: center; height: 48px; background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 12px; }
-.au-social a:hover { border-color: var(--color-ink-3); }
-.au-social a.is-off { pointer-events: none; opacity: .5; }
+.au-social :is(a, button) { display: flex; align-items: center; justify-content: center; height: 48px; background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 12px; }
+.au-social :is(a, button:not(:disabled)):hover { border-color: var(--color-ink-3); }
+.au-social button:disabled { opacity: .5; }
 .au-legal { font-size: 13px; line-height: 19px; color: var(--color-ink-3); }
+.au-consents { display: grid; gap: 10px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.au-consents label { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 20px; cursor: pointer; }
+.au-consents input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--color-brand); }
+.au-consents small { color: var(--color-ink-3); font-size: inherit; }
+.au-consents .au-msg { margin-top: 0; }
 .au-small { font-size: 14px; line-height: 20px; color: var(--color-ink-3); }
 .au-center { display: block; align-self: center; text-align: center; font-size: 15px; }
 .au-ico { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 16px; }
@@ -2178,6 +2183,7 @@ p[role='status'].hint { display: flex; align-items: center; gap: 6px; }
 .acct__menu button { position: relative; margin-top: 11px; padding-top: 9px; border-top: 0; border-radius: 10px; }
 .acct__menu button::before { content: ''; position: absolute; left: 6px; right: 6px; top: -7px; height: 1px; background: #E4E2DC; }
 .acct__menu button:hover { background: var(--color-surface-alt); }
+.acct__legal { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--color-line); }
 .app__top .acct__btn[aria-expanded="true"] { background: #F1F0EC; }
 /* «Поделиться витриной» (09): в макете — по центру экрана (в отличие от окон
    10–14, которые по центру контента); заголовок с трекингом −0.3, иконка 16. */
@@ -2637,6 +2643,12 @@ textarea.ocs__inp { height: auto; min-height: 92px; padding: 11px 14px; resize: 
 .ocs__card h2 { font-size: 16px; line-height: 24px; font-weight: 600; color: #1A1A18; }
 .ocs__preview { gap: 12px; }
 .ocs__preview h2 { font-size: 15px; line-height: 22px; }
+.ocs__consent { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; line-height: 20px; }
+.ocs__consent input { appearance: auto; flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: #2547CE; }
+.ocs__consent div { min-width: 0; overflow-wrap: anywhere; }
+.ocs__consent p { margin-top: 4px; }
+.ocs__consent a { color: #2547CE; text-decoration: underline; }
+.ocs__contact-actions { display: flex; flex-direction: column; gap: 12px; }
 .ocs__cardhead p { margin-top: 6px; font-size: 13.5px; line-height: 20px; color: #62615C; }
 .ocs__btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .ocs__btns span { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; line-height: 18px; font-weight: 600; color: #fff; }

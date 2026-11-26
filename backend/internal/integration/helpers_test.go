@@ -140,11 +140,15 @@ func uniqueSlug() string {
 	return fmt.Sprintf("shop-%d", clientSeq.Add(1))
 }
 
+func registrationPayload(email, password string) map[string]any {
+	return map[string]any{"email": email, "password": password, "offer_accepted": true}
+}
+
 func registerUser(c *client) userJSON {
 	c.t.Helper()
 	var u userJSON
 	c.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": uniqueEmail(), "password": "password123"},
+		registrationPayload(uniqueEmail(), "password123"),
 		http.StatusCreated, &u)
 	// Витрину создаёт только подтвердивший почту — тестам, которым нужен
 	// магазин, переход по ссылке из письма не важен.

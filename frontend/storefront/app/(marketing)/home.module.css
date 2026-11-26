@@ -164,9 +164,14 @@
 
 .mCover {
   position: relative;
-  aspect-ratio: 1.25;
+  aspect-ratio: 122 / 100;
   border-radius: 8px;
+  overflow: hidden;
 }
+
+.phone .mCover { aspect-ratio: 1; }
+
+.mCover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
 .mCover span {
   position: absolute;
@@ -267,23 +272,7 @@
 
 .video { width: 100%; height: 100%; background: #000; object-fit: contain; }
 
-.cover { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-
-.board {
-  width: 64%;
-  height: 76%;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6%;
-  padding: 3%;
-  background: #fff;
-  border-radius: 12px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
-}
-
-.boardCol { display: flex; flex-direction: column; gap: 6px; padding: 6px; background: var(--page); border-radius: 8px; }
-.boardCol i { height: 10px; border-radius: 4px; background: var(--brand-soft); }
-.boardCol span { height: 8px; border-radius: 4px; opacity: 0.8; }
+.cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
 .play {
   position: absolute;

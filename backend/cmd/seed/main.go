@@ -50,7 +50,7 @@ func main() {
 	slug := fmt.Sprintf("demo-%d", suffix)
 
 	c.must("POST", "/api/v1/auth/register",
-		map[string]string{"email": email, "password": "seed-password-1"}, nil)
+		map[string]any{"email": email, "password": "seed-password-1", "offer_accepted": true}, nil)
 	// Без подтверждённой почты магазин не создать, а письмо на стенде
 	// уходит в лог воркера — подтверждаем прямо в БД.
 	verifyEmail(*dbURL, email)

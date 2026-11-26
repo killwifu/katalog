@@ -17,7 +17,7 @@ func TestAuthFlow(t *testing.T) {
 
 	var user userJSON
 	c.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": email, "password": "password123"},
+		registrationPayload(email, "password123"),
 		http.StatusCreated, &user)
 	if user.Email == nil || *user.Email != email {
 		t.Fatalf("register: unexpected user %+v", user)
@@ -33,7 +33,7 @@ func TestAuthFlow(t *testing.T) {
 	// Повторная регистрация того же email.
 	c2 := newClient(t)
 	c2.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": email, "password": "password123"},
+		registrationPayload(email, "password123"),
 		http.StatusConflict, nil)
 
 	// Logout инвалидирует сессию.
@@ -146,7 +146,7 @@ func TestUnauthenticatedAccess(t *testing.T) {
 // булев маркер, доступный скрипту, чтобы шапка написала «Кабинет».
 // Маркер авторизацией не является: доступ по-прежнему проверяется сессией.
 func TestSignedHintCookie(t *testing.T) {
-	body := strings.NewReader(`{"email":"hint-` + uuid.NewString() + `@example.com","password":"Test12345!"}`)
+	body := strings.NewReader(`{"email":"hint-` + uuid.NewString() + `@example.com","password":"Test12345!","offer_accepted":true}`)
 	resp, err := http.Post(env.srv.URL+"/api/v1/auth/register", "application/json", body)
 	if err != nil {
 		t.Fatalf("register: %v", err)
@@ -192,7 +192,7 @@ func TestResetPasswordRevokesSessions(t *testing.T) {
 	// Две сессии одного пользователя: «своя» и «угнанная».
 	owner := newClient(t)
 	owner.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": email, "password": "password123"}, http.StatusCreated, nil)
+		registrationPayload(email, "password123"), http.StatusCreated, nil)
 	intruder := newClient(t)
 	intruder.mustJSON("POST", "/api/v1/auth/login",
 		map[string]string{"email": email, "password": "password123"}, http.StatusOK, nil)
@@ -231,7 +231,7 @@ func TestResetRevokesOtherResetTokens(t *testing.T) {
 	c := newClient(t)
 	email := uniqueEmail()
 	c.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": email, "password": "password123"}, http.StatusCreated, nil)
+		registrationPayload(email, "password123"), http.StatusCreated, nil)
 	anon := newClient(t)
 	anon.mustJSON("POST", "/api/v1/auth/password/forgot", map[string]string{"email": email}, http.StatusNoContent, nil)
 	first := resetTokenFor(t, ctx, email)
@@ -299,7 +299,7 @@ func TestEmailNormalized(t *testing.T) {
 	c := newClient(t)
 	var u userJSON
 	c.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": "Имя <" + plain + ">", "password": "password123"},
+		registrationPayload("Имя <"+plain+">", "password123"),
 		http.StatusCreated, &u)
 
 	var stored string
@@ -313,7 +313,7 @@ func TestEmailNormalized(t *testing.T) {
 	// Тот же ящик повторно — конфликт, в какой бы форме его ни прислали.
 	dup := newClient(t)
 	if status, raw := dup.do("POST", "/api/v1/auth/register",
-		map[string]string{"email": plain, "password": "password123"}); status != http.StatusConflict {
+		registrationPayload(plain, "password123")); status != http.StatusConflict {
 		t.Fatalf("повторная регистрация того же ящика: status %d, want 409; body: %s", status, raw)
 	}
 
@@ -362,14 +362,14 @@ func TestPasswordLengthInRunes(t *testing.T) {
 	email := uniqueEmail()
 
 	status, raw := c.do("POST", "/api/v1/auth/register",
-		map[string]string{"email": email, "password": "абвг"})
+		registrationPayload(email, "абвг"))
 	if status != http.StatusBadRequest {
 		t.Fatalf("пароль из 4 символов принят: status %d, want 400; body: %s", status, raw)
 	}
 
 	// Восемь символов кириллицей — проходит.
 	c.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": email, "password": "пароль12"}, http.StatusCreated, nil)
+		registrationPayload(email, "пароль12"), http.StatusCreated, nil)
 
 	// Тот же счёт и при сбросе пароля: берём настоящий токен из письма
 	// (он лежит в Redis, как его туда положил handleForgotPassword).

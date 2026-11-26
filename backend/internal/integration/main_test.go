@@ -203,13 +203,14 @@ func run(m *testing.M) int {
 	defer env.oauth.srv.Close()
 
 	cfg := config.Config{
-		SessionTTL:      time.Hour,
-		AuthRateLimit:   30,
-		PublicRateLimit: 300,
-		SiteURL:         "http://katalog.test",
-		StopWords:       []string{"контрафакт", "запрещёнка"},
-		Mail:            config.MailConfig{AdminEmail: "moderator@test.local"},
-		OAuth:           env.oauth.providers(),
+		SessionTTL:         time.Hour,
+		AuthRateLimit:      30,
+		PublicRateLimit:    300,
+		SiteURL:            "http://katalog.test",
+		ContactConsentText: config.Load().ContactConsentText,
+		StopWords:          []string{"контрафакт", "запрещёнка"},
+		Mail:               config.MailConfig{AdminEmail: "moderator@test.local"},
+		OAuth:              env.oauth.providers(),
 		// Низкий порог, чтобы тест алерта не создавал тысячи просмотров.
 		TrafficAlertMultiplier: 5,
 		TrafficAlertMinViews:   100,

@@ -29,7 +29,7 @@ import (
 
 type API struct {
 	Q *db.Queries
-	// Pool — для транзакций (обработка платёжных вебхуков).
+	// Pool — для транзакций.
 	Pool       *pgxpool.Pool
 	Sessions   *auth.Sessions
 	Tokens     *auth.Tokens
@@ -77,6 +77,7 @@ func (a *API) Router() http.Handler {
 			r.Post("/lead-click", a.handleLeadClick)
 			r.Get("/sitemap", a.handlePublicSitemap)
 			r.Get("/config", a.handlePublicConfig)
+			r.Get("/legal/consent-public", a.handleContactConsentDocument)
 			// Notice-and-takedown: жалоба правообладателя, без auth.
 			r.Post("/complaints", a.handleCreateComplaint)
 			// Жалоба покупателя с витрины: анонимная, поэтому лимит жёсткий,
@@ -99,9 +100,10 @@ func (a *API) Router() http.Handler {
 			r.Post("/auth/password/reset/check", a.handleCheckResetToken)
 			r.Post("/auth/verify-email", a.handleVerifyEmail)
 			r.Post("/auth/email/confirm", a.handleConfirmEmailChange)
-			// Вход через Яндекс / VK: переходы браузера, не fetch.
 			r.Get("/auth/oauth/{provider}/start", a.handleOAuthStart)
+			r.Post("/auth/oauth/{provider}/start", a.handleOAuthStart)
 			r.Get("/auth/oauth/{provider}/callback", a.handleOAuthCallback)
+			r.Post("/auth/oauth/complete", a.handleOAuthComplete)
 		})
 		// Что показать на экранах входа: кнопки провайдеров и цены тарифов
 		// для плашки «Тариф … — N ₽» (магазина ещё нет).

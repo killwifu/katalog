@@ -44,11 +44,20 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
           </div>
           <div className={s.footBottom}>
             <span>© 2026 вуад</span>
-            <nav className={s.footLegal}>
+            <nav className={s.footLegal} aria-label="Документы">
               <a href="/terms">Оферта</a>
-              <a href="/privacy">Политика конфиденциальности</a>
+              <a href="/privacy">Политика обработки персональных данных</a>
+              <a href="/legal/rightsholders">Правообладателям</a>
+              <a href="/legal">Все документы</a>
             </nav>
           </div>
+          <p className={s.footDetails}>
+            ООО «ЮниверсПлюсТек» · ОГРН 1267700382960 · ИНН 9714098478
+            <br />
+            Юридический адрес: 125252, г. Москва, ул. Авиаконструктора Сухого, д. 2, к. 1, кв. 576
+            <br />
+            Почта для обращений: <a href="mailto:support@vuad.ru">support@vuad.ru</a>
+          </p>
         </div>
       </footer>
       <CookieBanner />

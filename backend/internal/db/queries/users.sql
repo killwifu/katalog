@@ -1,6 +1,6 @@
 -- name: CreateUser :one
-INSERT INTO users (email, password_hash, tg_user_id)
-VALUES ($1, $2, $3)
+INSERT INTO users (email, password_hash, tg_user_id, registration_consents)
+VALUES ($1, $2, $3, $4)
 RETURNING *;
 
 -- name: GetUserByID :one
@@ -23,9 +23,14 @@ WHERE id = $1;
 -- Аккаунт, созданный входом через внешнего провайдера: почта провайдера
 -- подтверждена им самим, пароля нет.
 -- name: CreateOAuthUser :one
-INSERT INTO users (email, email_verified_at)
-VALUES ($1, now())
+INSERT INTO users (email, email_verified_at, registration_consents)
+VALUES ($1, now(), $2)
 RETURNING *;
+
+-- name: GetOAuthUserByEmail :one
+SELECT * FROM users
+WHERE email = $1
+FOR UPDATE;
 
 -- name: GetUserIdentity :one
 SELECT user_id FROM user_identities
@@ -52,7 +57,7 @@ WHERE id = $1;
 -- адрес владельца со своим паролем и сохранить доступ после его входа.
 -- name: VerifyUserDropPassword :exec
 UPDATE users
-SET email_verified_at = now(), password_hash = NULL, updated_at = now()
+SET email_verified_at = now(), password_hash = NULL, updated_at = now(), registration_consents = $2
 WHERE id = $1;
 
 -- Смена почты по ссылке из письма: новая почта сразу подтверждена.

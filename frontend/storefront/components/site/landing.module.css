@@ -510,6 +510,13 @@
 .footLegal a { font-size: 15px; font-weight: 500; transition: color 0.15s; }
 .footLegal a:hover { color: var(--text); }
 
+.footDetails {
+  margin-top: 24px;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 19px;
+}
+
 @media (min-width: 860px) {
   .foot { padding: 48px 0; }
   .footTop,
@@ -540,9 +547,10 @@
 .cookie p { font-size: 15px; line-height: 22px; color: var(--text-2); }
 .cookie a { color: var(--brand); font-weight: 500; }
 .cookie a:hover { text-decoration: underline; }
-.cookie .btn { padding: 10px 28px; }
+.cookieActions { display: flex; gap: 8px; flex-shrink: 0; }
+.cookieActions .btn { flex: 1; padding: 10px 12px; border: 1px solid var(--border-strong); }
+.cookieActions .btnPrimary { border-color: transparent; }
 
 @media (min-width: 860px) {
   .cookie { left: 32px; right: 32px; bottom: 24px; flex-direction: row; align-items: center; gap: 24px; padding: 20px 20px 20px 24px; }
-  .cookie .btn { flex: none; }
 }

@@ -91,7 +91,7 @@ func (f *fakeOAuth) providers() map[string]config.OAuthProvider {
 
 // oauthLogin проходит вход: start -> (провайдер «разрешил») -> callback.
 // Возвращает адрес, куда API отправил браузер после колбэка.
-func oauthLogin(t *testing.T, c *client, provider, query, subject, email string) string {
+func oauthLogin(t *testing.T, c *client, provider, query, subject, email string, registration ...map[string]any) string {
 	t.Helper()
 	noFollow := *c.http
 	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -105,11 +105,25 @@ func oauthLogin(t *testing.T, c *client, provider, query, subject, email string)
 		resp.Body.Close()
 		return resp
 	}
-	start := get("/api/v1/auth/oauth/" + provider + "/start" + query)
-	if start.StatusCode != http.StatusFound {
-		t.Fatalf("start: status %d", start.StatusCode)
+	path := "/api/v1/auth/oauth/" + provider + "/start"
+	var destination string
+	if len(registration) > 0 {
+		var response struct {
+			RedirectURL string `json:"redirect_url"`
+		}
+		c.mustJSON("POST", path, registration[0], http.StatusOK, &response)
+		destination = response.RedirectURL
+	} else {
+		start := get(path + query)
+		if start.StatusCode != http.StatusFound {
+			t.Fatalf("start: status %d", start.StatusCode)
+		}
+		destination = start.Header.Get("Location")
 	}
-	loc, _ := url.Parse(start.Header.Get("Location"))
+	loc, err := url.Parse(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
 	q := loc.Query()
 	if q.Get("code_challenge_method") != "S256" || q.Get("state") == "" || q.Get("client_id") == "" {
 		t.Fatalf("authorize url без PKCE/state: %s", loc)
@@ -139,7 +153,7 @@ func TestSignupRequiresVerifiedEmail(t *testing.T) {
 	c := newClient(t)
 	email := uniqueEmail()
 	c.mustJSON("POST", "/api/v1/auth/register",
-		map[string]any{"email": email, "password": "password123", "plan": "standard", "period": "year"}, http.StatusCreated, nil)
+		map[string]any{"email": email, "password": "password123", "plan": "standard", "period": "year", "offer_accepted": true}, http.StatusCreated, nil)
 	status, raw := c.do("POST", "/api/v1/shops", map[string]any{"slug": uniqueSlug(), "name": "S"})
 	if status != http.StatusForbidden || !strings.Contains(string(raw), "email_not_verified") {
 		t.Fatalf("shop before verification: %d %s", status, raw)
@@ -174,7 +188,7 @@ func TestSignupRequiresVerifiedEmail(t *testing.T) {
 // «seoulwear@mail» — формально адрес, но без точки в домене: ошибка у поля.
 func TestRegisterRejectsDotlessDomain(t *testing.T) {
 	c := newClient(t)
-	status, raw := c.do("POST", "/api/v1/auth/register", map[string]string{"email": "seoulwear@mail", "password": "password123"})
+	status, raw := c.do("POST", "/api/v1/auth/register", registrationPayload("seoulwear@mail", "password123"))
 	if status != http.StatusBadRequest || !strings.Contains(string(raw), "invalid_email") {
 		t.Fatalf("got %d %s", status, raw)
 	}
@@ -223,13 +237,13 @@ func TestLoginLockout(t *testing.T) {
 func TestCancelRegistration(t *testing.T) {
 	c := newClient(t)
 	email := uniqueEmail()
-	c.mustJSON("POST", "/api/v1/auth/register", map[string]string{"email": email, "password": "password123"}, http.StatusCreated, nil)
+	c.mustJSON("POST", "/api/v1/auth/register", registrationPayload(email, "password123"), http.StatusCreated, nil)
 	c.mustJSON("POST", "/api/v1/auth/register/cancel", map[string]any{}, http.StatusNoContent, nil)
 	if status, _ := c.do("GET", "/api/v1/auth/me", nil); status != http.StatusUnauthorized {
 		t.Fatalf("session survived cancel: %d", status)
 	}
 	// Адрес снова свободен.
-	c.mustJSON("POST", "/api/v1/auth/register", map[string]string{"email": email, "password": "password123"}, http.StatusCreated, nil)
+	c.mustJSON("POST", "/api/v1/auth/register", registrationPayload(email, "password123"), http.StatusCreated, nil)
 
 	v := newClient(t)
 	registerUser(v)
@@ -324,7 +338,9 @@ func TestOAuthNewUser(t *testing.T) {
 			c := newClient(t)
 			email := uniqueEmail()
 			sub := fmt.Sprintf("%s-%d", provider, clientSeq.Add(1))
-			loc := oauthLogin(t, c, provider, "?trial=1", sub, email)
+			loc := oauthLogin(t, c, provider, "", sub, email, map[string]any{
+				"offer_accepted": true, "trial": true, "mailing_data_opt_in": true,
+			})
 			if loc != "/app/?trial=1" {
 				t.Fatalf("redirect after callback: %q", loc)
 			}
@@ -332,6 +348,10 @@ func TestOAuthNewUser(t *testing.T) {
 			c.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &me)
 			if !me.EmailVerified || me.Email == nil || *me.Email != email || me.HasPassword {
 				t.Fatalf("me: %+v", me)
+			}
+			saved := savedRegistration(t, email)
+			if saved.Source != provider || saved.MailingOptIn || !saved.MailingDataOptIn {
+				t.Fatalf("OAuth registration receipt: %+v", saved)
 			}
 			createShop(c)
 
@@ -342,6 +362,9 @@ func TestOAuthNewUser(t *testing.T) {
 			if me2.ID != me.ID {
 				t.Fatalf("повторный вход завёл новый аккаунт")
 			}
+			if savedRegistration(t, email) != saved {
+				t.Fatal("login changed the registration receipt")
+			}
 		})
 	}
 }
@@ -349,7 +372,8 @@ func TestOAuthNewUser(t *testing.T) {
 // VK без почты — аккаунт всё равно создаётся (по привязке).
 func TestOAuthWithoutEmail(t *testing.T) {
 	c := newClient(t)
-	oauthLogin(t, c, "vk", "", fmt.Sprintf("vk-noemail-%d", clientSeq.Add(1)), "")
+	oauthLogin(t, c, "vk", "", fmt.Sprintf("vk-noemail-%d", clientSeq.Add(1)), "",
+		map[string]any{"offer_accepted": true})
 	var me meJSON
 	c.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &me)
 	if me.Email != nil || !me.EmailVerified {
@@ -362,14 +386,21 @@ func TestOAuthWithoutEmail(t *testing.T) {
 func TestOAuthLinksAndDropsUnverifiedPassword(t *testing.T) {
 	attacker := newClient(t)
 	email := uniqueEmail()
-	attacker.mustJSON("POST", "/api/v1/auth/register", map[string]string{"email": email, "password": "attacker-pass"}, http.StatusCreated, nil)
+	attacker.mustJSON("POST", "/api/v1/auth/register", registrationPayload(email, "attacker-pass"), http.StatusCreated, nil)
 
 	owner := newClient(t)
-	oauthLogin(t, owner, "yandex", "", fmt.Sprintf("ya-%d", clientSeq.Add(1)), email)
+	loc := oauthLogin(t, owner, "yandex", "", fmt.Sprintf("ya-%d", clientSeq.Add(1)), email)
+	if loc != "/app/register?oauth_signup=1" {
+		t.Fatalf("expected signup confirmation for unverified account, got %q", loc)
+	}
+	owner.mustJSON("POST", "/api/v1/auth/oauth/complete", map[string]bool{"offer_accepted": true}, http.StatusOK, nil)
 	var me meJSON
 	owner.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &me)
 	if !me.EmailVerified || me.HasPassword {
 		t.Fatalf("me: %+v", me)
+	}
+	if saved := savedRegistration(t, email); saved.Source != "yandex" || saved.MailingOptIn || saved.MailingDataOptIn {
+		t.Fatalf("unverified registration receipt was not replaced: %+v", saved)
 	}
 	if status, _ := attacker.do("GET", "/api/v1/auth/me", nil); status != http.StatusUnauthorized {
 		t.Fatalf("сессия регистрации пережила привязку: %d", status)

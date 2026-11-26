@@ -535,6 +535,10 @@ html:not([data-auth='in']) .auth-in { display: none !important; }
 }
 
 .legal a { color: var(--brand); }
+.legal ul { padding-left: 20px; margin: 0 0 14px; }
+.legal li { margin-bottom: 8px; }
+.legal article li { color: var(--text-2); font-size: var(--fs-sm); }
+.legal__files { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 20px; font-size: var(--fs-sm); }
 
 .complaint-form {
   display: flex;

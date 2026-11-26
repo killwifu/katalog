@@ -28,7 +28,7 @@ var reservedSlugs = map[string]struct{}{
 	"about": {}, "help": {}, "support": {}, "blog": {}, "docs": {}, "status": {},
 	"healthz": {}, "metrics": {}, "mail": {}, "billing": {}, "settings": {},
 	"terms": {}, "privacy": {}, "abuse": {}, "root": {}, "system": {},
-	"content-policy": {},
+	"content-policy": {}, "legal": {},
 	// Публичные страницы витрины: статический сегмент в Next перекрывает
 	// /{slug}, поэтому магазин с таким адресом стал бы недоступен.
 	"pricing": {}, "updates": {}, "remove-bg": {},
@@ -98,7 +98,8 @@ type shopResponse struct {
 	// в кабинете значит разойтись с ним при первой правке срока.
 	SlugChangeableAt *time.Time `json:"slug_changeable_at"`
 	// LogoURL — логотип витрины; пусто — в шапке инициалы.
-	LogoURL string `json:"logo_url"`
+	LogoURL            string                     `json:"logo_url"`
+	ContactPublication contactPublicationResponse `json:"contact_publication"`
 }
 
 func (a *API) toShopResponse(s db.Shop) shopResponse {
@@ -110,20 +111,21 @@ func (a *API) toShopResponse(s db.Shop) shopResponse {
 	}
 	limits := a.Cfg.Billing.Limits(string(s.Plan))
 	resp := shopResponse{
-		ID:               s.ID.String(),
-		Slug:             s.Slug,
-		Name:             s.Name,
-		Description:      s.Description,
-		Contacts:         json.RawMessage(s.Contacts),
-		Settings:         json.RawMessage(s.Settings),
-		Status:           string(s.Status),
-		Plan:             string(s.Plan),
-		BillingState:     string(s.BillingState),
-		StorageUsed:      s.StorageUsed,
-		StorageMax:       limits.MaxStorage,
-		MaxPhotos:        limits.MaxPhotos,
-		SlugChangeableAt: slugChangeableAt,
-		LogoURL:          a.logoURL(s),
+		ID:                 s.ID.String(),
+		Slug:               s.Slug,
+		Name:               s.Name,
+		Description:        s.Description,
+		Contacts:           json.RawMessage(s.Contacts),
+		Settings:           json.RawMessage(s.Settings),
+		Status:             string(s.Status),
+		Plan:               string(s.Plan),
+		BillingState:       string(s.BillingState),
+		StorageUsed:        s.StorageUsed,
+		StorageMax:         limits.MaxStorage,
+		MaxPhotos:          limits.MaxPhotos,
+		SlugChangeableAt:   slugChangeableAt,
+		LogoURL:            a.logoURL(s),
+		ContactPublication: a.contactPublicationState(s),
 	}
 	if s.PaidUntil.Valid {
 		resp.PaidUntil = &s.PaidUntil.Time
@@ -284,11 +286,12 @@ func (a *API) handleGetShop(w http.ResponseWriter, r *http.Request) {
 const slugChangeCooldown = 180 * 24 * time.Hour
 
 type updateShopRequest struct {
-	Slug        *string          `json:"slug"`
-	Name        *string          `json:"name"`
-	Description *string          `json:"description"`
-	Contacts    *json.RawMessage `json:"contacts"`
-	Settings    *json.RawMessage `json:"settings"`
+	Slug               *string                    `json:"slug"`
+	Name               *string                    `json:"name"`
+	Description        *string                    `json:"description"`
+	Contacts           json.RawMessage            `json:"contacts"`
+	Settings           json.RawMessage            `json:"settings"`
+	ContactPublication *contactPublicationRequest `json:"contact_publication"`
 }
 
 func (a *API) handleUpdateShop(w http.ResponseWriter, r *http.Request) {
@@ -297,11 +300,9 @@ func (a *API) handleUpdateShop(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	name, description := shop.Name, shop.Description
-	contacts, settings := shop.Contacts, shop.Settings
 	if req.Name != nil {
-		name = strings.TrimSpace(*req.Name)
-		if name == "" || len([]rune(name)) > 200 {
+		*req.Name = strings.TrimSpace(*req.Name)
+		if *req.Name == "" || len([]rune(*req.Name)) > 200 {
 			apiError(w, http.StatusBadRequest, "invalid_name", "name must be 1-200 characters")
 			return
 		}
@@ -312,35 +313,47 @@ func (a *API) handleUpdateShop(w http.ResponseWriter, r *http.Request) {
 				fmt.Sprintf("description must be at most %d characters", maxShopDescription))
 			return
 		}
-		description = *req.Description
 	}
-	if req.Contacts != nil {
-		if code, msg := validateContacts(*req.Contacts); code != "" {
-			apiError(w, http.StatusBadRequest, code, msg)
-			return
-		}
-		contacts = *req.Contacts
+	if string(req.Contacts) == "null" {
+		req.Contacts = nil
+	}
+	if code, msg := validateContacts(req.Contacts); code != "" {
+		apiError(w, http.StatusBadRequest, code, msg)
+		return
+	}
+	if string(req.Settings) == "null" {
+		req.Settings = nil
 	}
 	if req.Settings != nil {
-		if msg := validateSettings(*req.Settings); msg != "" {
+		if msg := validateSettings(req.Settings); msg != "" {
 			apiError(w, http.StatusBadRequest, "invalid_settings", msg)
 			return
 		}
-		if watermarkTurnOnForbidden(w, shop, shop.Settings, *req.Settings, true) {
+		if watermarkTurnOnForbidden(w, shop, shop.Settings, req.Settings, true) {
 			return
 		}
-		settings = *req.Settings
+	}
+	publication, revokePublication, ok := a.prepareContactPublication(w, r, req)
+	if !ok {
+		return
 	}
 
 	updated, err := a.Q.UpdateShop(r.Context(), db.UpdateShopParams{
-		ID:          shop.ID,
-		OwnerID:     userID(r),
-		Name:        name,
-		Description: description,
-		Contacts:    contacts,
-		Settings:    settings,
+		ID:                       shop.ID,
+		OwnerID:                  userID(r),
+		Name:                     req.Name,
+		Description:              req.Description,
+		Contacts:                 req.Contacts,
+		Settings:                 req.Settings,
+		ContactPublication:       publication,
+		RevokeContactPublication: revokePublication,
+		ExpectedSlug:             shop.Slug,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
+		if publication != nil {
+			apiError(w, http.StatusConflict, "contact_scope_changed", "read and accept the current storefront address")
+			return
+		}
 		apiError(w, http.StatusNotFound, "not_found", "shop not found")
 		return
 	}

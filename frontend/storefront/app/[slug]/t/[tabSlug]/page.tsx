@@ -101,6 +101,7 @@ export default async function TabPage({ params, searchParams }: Props) {
                   </li>
                 ))}
               </ul>
+              <p className="sfcontacts__sub">Условия и запреты продавца на обработку этих данных: не установлены.</p>
             </>
           ) : (
             <p className="sfcontacts__sub">Продавец не оставил своих контактов</p>

@@ -55,6 +55,8 @@ paths:
         подтверждена, витрину не создать (POST /shops — 403 email_not_verified).
         plan/period/trial — тариф с лендинга, едет в ссылку из письма.
         В домене почты обязательна точка («a@mail» — 400 invalid_email).
+        Без принятия оферты возвращает 400 offer_required. Отметки для
+        рассылки необязательны и сохраняются независимо вместе с версиями документов.
       requestBody:
         required: true
         content:
@@ -62,10 +64,13 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [email, password]
+              required: [email, password, offer_accepted]
               properties:
                 email: { type: string, format: email }
                 password: { type: string, minLength: 8, maxLength: 128 }
+                offer_accepted: { type: boolean, const: true }
+                mailing_opt_in: { type: boolean, default: false, description: Согласие получать рекламные письма }
+                mailing_data_opt_in: { type: boolean, default: false, description: Согласие на обработку данных для рассылки }
                 plan: { type: string, enum: [standard, pro, business] }
                 period: { $ref: "#/components/schemas/BillingPeriod" }
                 trial: { type: boolean }
@@ -431,23 +436,85 @@ paths:
       responses:
         "302": { description: Редирект на страницу входа провайдера }
         "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: oauthStartSignup
+      summary: Начать регистрацию через Яндекс или VK с подтверждёнными отметками
+      description: Устанавливает cookie OAuth и сохраняет выбор в состоянии OAuth. Версии документов фиксируются при создании аккаунта.
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [yandex, vk] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [offer_accepted]
+              properties:
+                offer_accepted: { type: boolean, const: true }
+                mailing_opt_in: { type: boolean, default: false }
+                mailing_data_opt_in: { type: boolean, default: false }
+                plan: { type: string, enum: [standard, pro, business] }
+                period: { $ref: "#/components/schemas/BillingPeriod" }
+                trial: { type: boolean }
+      responses:
+        "200":
+          description: Cookie OAuth установлена, адрес входа провайдера
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthRedirect" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/v1/auth/oauth/{provider}/callback:
     get:
       operationId: oauthCallback
       summary: Возврат от провайдера (redirect_uri)
       description: >
-        Аккаунт ищется по привязке (провайдер, id), затем по почте провайдера;
-        иначе создаётся новый — сразу с подтверждённой почтой. Привязка к
-        аккаунту с неподтверждённой почтой сбрасывает его пароль. Успех —
-        302 на /app/ (+ тариф), ошибка — 302 на /app/login?oauth_error=1.
+        Аккаунт ищется по привязке (провайдер, id), затем по почте провайдера.
+        Для нового аккаунта и для неподтверждённой почты требуется принятие
+        оферты. Если отметки ещё нет, перенаправляет на /app/register?oauth_signup=1
+        с временной cookie. Привязка к аккаунту с неподтверждённой почтой
+        сбрасывает его пароль. Успех — 302 на /app/ (+ тариф),
+        ошибка — 302 на /app/login?oauth_error=1.
       parameters:
         - { name: provider, in: path, required: true, schema: { type: string } }
         - { name: code, in: query, schema: { type: string } }
         - { name: state, in: query, schema: { type: string } }
         - { name: device_id, in: query, schema: { type: string }, description: VK ID }
       responses:
-        "302": { description: Редирект в кабинет или на вход }
+        "302": { description: Редирект в кабинет, на завершение регистрации или на вход }
+
+  /api/v1/auth/oauth/complete:
+    post:
+      operationId: oauthCompleteSignup
+      summary: Завершить регистрацию после первого входа через внешнего провайдера
+      description: >
+        Требует временную cookie из OAuth callback. Сохраняет выбор, создаёт
+        аккаунт и сессию. Cookie используется один раз и действует 10 минут.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [offer_accepted]
+              properties:
+                offer_accepted: { type: boolean, const: true }
+                mailing_opt_in: { type: boolean, default: false }
+                mailing_data_opt_in: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Сессия установлена, адрес кабинета
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthRedirect" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/v1/auth/verify-email:
     post:
@@ -591,7 +658,23 @@ paths:
               properties:
                 name: { type: string, maxLength: 200 }
                 description: { type: string }
-                contacts: { type: object }
+                slug: { type: string }
+                contacts:
+                  type: object
+                  additionalProperties: { type: string }
+                  description: Изменение каналов отзывает действующее согласие, если в том же запросе нет нового.
+                contact_publication:
+                  type: object
+                  additionalProperties: false
+                  required: [accepted]
+                  description: >
+                    accepted=false скрывает контакты. Для accepted=true передайте ФИО,
+                    версию документа, полный адрес витрины и минимум один действительный канал в contacts.
+                  properties:
+                    accepted: { type: boolean }
+                    full_name: { type: string, maxLength: 200 }
+                    document_version: { type: string }
+                    shop_url: { type: string, format: uri }
                 settings: { type: object }
       responses:
         "200":
@@ -602,13 +685,19 @@ paths:
                 $ref: "#/components/schemas/Shop"
         "400": { $ref: "#/components/responses/BadRequest" }
         "403":
-          description: Недоступно на Бесплатном тарифе (error=watermark_plan_required — включение водяного знака)
+          description: watermark_plan_required при включении знака или email_not_verified при публикации контактов
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503":
+          description: contact_consent_unavailable — документ согласия недоступен
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
     delete:
       operationId: deleteShop
       summary: Удалить магазин
@@ -2321,6 +2410,24 @@ paths:
                   sentry_dsn: { type: string }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /api/v1/public/legal/consent-public:
+    get:
+      operationId: getContactConsentDocument
+      summary: Актуальная редакция согласия на распространение персональных данных
+      responses:
+        "200":
+          description: Текст документа и его версия для подтверждения в кабинете
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, text]
+                properties:
+                  version: { type: string }
+                  text: { type: string }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /api/v1/public/complaints:
     post:
       operationId: createComplaint
@@ -2745,7 +2852,7 @@ components:
     ShopUnavailable:
       description: >
         Витрина скрыта за неоплату. Отличается от 404 намеренно: покупателю
-        отдаются имя и контакты продавца, чтобы он мог написать напрямую.
+        отдаются имя витрины и контакты, разрешённые к публикации.
       content:
         application/json:
           schema:
@@ -2793,6 +2900,12 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    OAuthRedirect:
+      type: object
+      required: [redirect_url]
+      properties:
+        redirect_url: { type: string }
+
     Error:
       type: object
       required: [error, message]
@@ -2934,7 +3047,7 @@ components:
 
     Shop:
       type: object
-      required: [id, slug, name, description, contacts, settings, status, plan,
+      required: [id, slug, name, description, contacts, contact_publication, settings, status, plan,
                  billing_state, paid_until, storage_used, storage_max, max_photos]
       properties:
         id: { type: string, format: uuid }
@@ -2942,6 +3055,14 @@ components:
         name: { type: string }
         description: { type: string }
         contacts: { type: object }
+        contact_publication:
+          type: object
+          required: [full_name, document_version, published, shop_url]
+          properties:
+            full_name: { type: string, description: ФИО владельца из последней записи согласия }
+            document_version: { type: string, description: Версия актуального текста согласия }
+            published: { type: boolean }
+            shop_url: { type: string, format: uri }
         settings: { type: object }
         status: { type: string, enum: [active, suspended, deleted] }
         plan: { $ref: "#/components/schemas/PlanID" }
@@ -3286,12 +3407,12 @@ components:
         description: { type: string }
         contacts:
           type: object
-          description: "Каналы связи: telegram/whatsapp/vk/max/avito -> handle или ссылка (avito — только avito.ru/user|brands/…)"
+          description: Каналы связи продавца с действующим согласием. Без согласия возвращается пустой объект.
         msg_template:
           type: string
           description: >
             Текст сообщения покупателя. Плейсхолдер {caption}; без него подпись
-            фото добавляется к тексту отдельной строкой.
+            фото добавляется к тексту отдельной строкой. Без опубликованных контактов поле пустое.
         logo_url: { type: string, description: Логотип витрины; нет — инициалы }
 
     PublicAlbum:

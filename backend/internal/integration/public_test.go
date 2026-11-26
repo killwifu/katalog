@@ -63,9 +63,10 @@ func TestPublicShopPage(t *testing.T) {
 	registerUser(c)
 	shop := createShop(c)
 	c.mustJSON("PATCH", "/api/v1/shops/"+shop.ID, map[string]any{
-		"description": "Лучшие кроссовки города",
-		"contacts":    map[string]string{"telegram": "test_shop", "whatsapp": "79990000000"},
-		"settings":    map[string]string{"msg_template": "Интересует: {caption}"},
+		"description":         "Лучшие кроссовки города",
+		"contacts":            map[string]string{"telegram": "test_shop", "whatsapp": "79990000000"},
+		"settings":            map[string]string{"msg_template": "Интересует: {caption}"},
+		"contact_publication": contactApproval(c, shop.Slug),
 	}, http.StatusOK, nil)
 
 	visible := createAlbum(c, shop.ID)
@@ -308,7 +309,7 @@ func TestPublicSitemap(t *testing.T) {
 }
 
 // TestSettingsVisibility: из settings покупателю уходит только шаблон
-// сообщения. «Когда отвечаете» убрано из кабинета (макет 16) и наружу не
+// сообщения, если контакты опубликованы. «Когда отвечаете» убрано из кабинета (макет 16) и наружу не
 // отдаётся; остальное содержимое settings не утекает.
 func TestSettingsVisibility(t *testing.T) {
 	c := newClient(t)
@@ -317,6 +318,8 @@ func TestSettingsVisibility(t *testing.T) {
 	makePaid(t, shop.ID)
 
 	c.mustJSON("PATCH", "/api/v1/shops/"+shop.ID, map[string]any{
+		"contacts":            map[string]string{"telegram": "test_shop"},
+		"contact_publication": contactApproval(c, shop.Slug),
 		"settings": map[string]any{
 			"reply_time":   "Отвечаю с 10:00 до 22:00",
 			"msg_template": "Интересует {caption}",

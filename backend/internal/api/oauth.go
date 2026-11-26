@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
 
 	"katalog/backend/internal/auth"
 	"katalog/backend/internal/config"
@@ -26,16 +27,18 @@ import (
 // Вход через Яндекс и VK (макеты 04 и 06 · «Войти с помощью»): OAuth 2.0
 // authorization code + PKCE (S256) + state. state живёт в Redis и в cookie
 // браузера, начавшего вход: колбэк, пришедший в другой браузер (подброшенная
-// ссылка), отвергается. Впервые вошедший так продавец получает аккаунт сразу
-// с подтверждённой почтой и попадает на создание витрины.
+// ссылка), отвергается. Новый аккаунт создаётся после принятия оферты.
 //
 // MAX публичного OAuth для сторонних сайтов не предоставляет (dev.max.ru:
 // боты, мини-приложения и «Цифровой ID» для юрлиц) — кнопки нет.
 
 const (
-	oauthStateCookie = "katalog_oauth"
-	oauthStateTTL    = 10 * time.Minute
+	oauthStateCookie  = "katalog_oauth"
+	oauthSignupCookie = "katalog_oauth_signup"
+	oauthStateTTL     = 10 * time.Minute
 )
+
+var errOAuthConsentRequired = errors.New("oauth signup requires consent")
 
 // oauthOrder — порядок кнопок на экранах входа.
 var oauthOrder = []string{"yandex", "vk"}
@@ -72,9 +75,10 @@ func (a *API) handleAuthOptions(w http.ResponseWriter, _ *http.Request) {
 }
 
 type oauthState struct {
-	Provider string       `json:"provider"`
-	Verifier string       `json:"verifier"`
-	Intent   signupIntent `json:"intent"`
+	Provider string               `json:"provider"`
+	Verifier string               `json:"verifier"`
+	Intent   signupIntent         `json:"intent"`
+	Consent  *registrationReceipt `json:"consent,omitempty"`
 	// LinkUser — «Подключить» в Настройках: привязать вход к этому
 	// аккаунту, а не входить (макет 17 · «Вход через соцсети»).
 	LinkUser uuid.UUID `json:"link_user,omitempty"`
@@ -92,6 +96,29 @@ func (a *API) handleOAuthStart(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "not_found", "provider is not configured")
 		return
 	}
+	q := r.URL.Query()
+	st := oauthState{Provider: name, Intent: signupIntent{
+		Plan: q.Get("plan"), Period: q.Get("period"), Trial: q.Get("trial") == "1",
+	}}
+	if r.Method == http.MethodPost {
+		var req struct {
+			signupIntent
+			registrationChoices
+		}
+		if !decodeJSON(w, r, &req) || !req.validate(w) {
+			return
+		}
+		receipt := req.receipt(name)
+		st.Intent, st.Consent = req.signupIntent, &receipt
+	} else if q.Get("link") == "1" {
+		uid, ok := a.sessionUser(r)
+		if !ok {
+			http.Redirect(w, r, "/app/login?redirect=%2Fsettings", http.StatusFound)
+			return
+		}
+		st.LinkUser = uid
+	}
+
 	state, err := auth.NewToken()
 	if err != nil {
 		a.internalError(w, "oauth state", err)
@@ -102,18 +129,7 @@ func (a *API) handleOAuthStart(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, "oauth verifier", err)
 		return
 	}
-	q := r.URL.Query()
-	st := oauthState{Provider: name, Verifier: verifier, Intent: signupIntent{
-		Plan: q.Get("plan"), Period: q.Get("period"), Trial: q.Get("trial") == "1",
-	}}
-	if q.Get("link") == "1" {
-		uid, ok := a.sessionUser(r)
-		if !ok {
-			http.Redirect(w, r, "/app/login?redirect=%2Fsettings", http.StatusFound)
-			return
-		}
-		st.LinkUser = uid
-	}
+	st.Verifier = verifier
 	raw, _ := json.Marshal(st)
 	if err := a.RDB.Set(r.Context(), "oauth:"+state, raw, oauthStateTTL).Err(); err != nil {
 		a.internalError(w, "store oauth state", err)
@@ -140,7 +156,12 @@ func (a *API) handleOAuthStart(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(p.AuthURL, "?") {
 		sep = "&"
 	}
-	http.Redirect(w, r, p.AuthURL+sep+v.Encode(), http.StatusFound)
+	destination := p.AuthURL + sep + v.Encode()
+	if r.Method == http.MethodPost {
+		writeJSON(w, http.StatusOK, map[string]string{"redirect_url": destination})
+		return
+	}
+	http.Redirect(w, r, destination, http.StatusFound)
 }
 
 // oauthProfile — что нужно от провайдера: постоянный id и подтверждённая почта.
@@ -208,7 +229,11 @@ func (a *API) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, a.oauthLink(r.Context(), name, prof, st.LinkUser), http.StatusFound)
 		return
 	}
-	user, err := a.oauthUser(r.Context(), name, prof)
+	user, err := a.oauthUser(r.Context(), name, prof, st.Consent)
+	if errors.Is(err, errOAuthConsentRequired) {
+		a.startOAuthSignup(w, r, pendingOAuthSignup{Provider: name, Profile: prof, Intent: st.Intent})
+		return
+	}
 	if err != nil {
 		fail("link user", err)
 		return
@@ -216,7 +241,78 @@ func (a *API) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if !a.startSession(w, r, user) {
 		return
 	}
-	http.Redirect(w, r, "/app/"+strings.Replace(st.Intent.query(), "&", "?", 1), http.StatusFound)
+	http.Redirect(w, r, oauthCabinetURL(st.Intent), http.StatusFound)
+}
+
+func oauthCabinetURL(intent signupIntent) string {
+	return "/app/" + strings.Replace(intent.query(), "&", "?", 1)
+}
+
+// A first login can turn into signup. Keep the verified profile server-side
+// while the browser shows the consent form, so the user only visits OAuth once.
+type pendingOAuthSignup struct {
+	Provider string
+	Profile  oauthProfile
+	Intent   signupIntent
+}
+
+func (a *API) startOAuthSignup(w http.ResponseWriter, r *http.Request, pending pendingOAuthSignup) {
+	token, err := auth.NewToken()
+	if err != nil {
+		a.internalError(w, "oauth signup token", err)
+		return
+	}
+	raw, _ := json.Marshal(pending)
+	if err := a.RDB.Set(r.Context(), "oauth:signup:"+token, raw, oauthStateTTL).Err(); err != nil {
+		a.internalError(w, "store oauth signup", err)
+		return
+	}
+	a.setOAuthSignupCookie(w, token, int(oauthStateTTL.Seconds()))
+	http.Redirect(w, r, "/app/register?oauth_signup=1", http.StatusFound)
+}
+
+func (a *API) setOAuthSignupCookie(w http.ResponseWriter, token string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: oauthSignupCookie, Value: token, Path: "/api/v1/auth/oauth/complete",
+		MaxAge: maxAge, HttpOnly: true, Secure: a.Cfg.CookieSecure, SameSite: http.SameSiteStrictMode,
+	})
+}
+
+func (a *API) handleOAuthComplete(w http.ResponseWriter, r *http.Request) {
+	var choices registrationChoices
+	if !decodeJSON(w, r, &choices) || !choices.validate(w) {
+		return
+	}
+	cookie, err := r.Cookie(oauthSignupCookie)
+	if err != nil || cookie.Value == "" {
+		apiError(w, http.StatusBadRequest, "oauth_signup_expired", "start OAuth sign-in again")
+		return
+	}
+	raw, err := a.RDB.GetDel(r.Context(), "oauth:signup:"+cookie.Value).Bytes()
+	if errors.Is(err, redis.Nil) {
+		a.setOAuthSignupCookie(w, "", -1)
+		apiError(w, http.StatusBadRequest, "oauth_signup_expired", "start OAuth sign-in again")
+		return
+	}
+	if err != nil {
+		a.internalError(w, "load oauth signup", err)
+		return
+	}
+	a.setOAuthSignupCookie(w, "", -1)
+	var pending pendingOAuthSignup
+	if err := json.Unmarshal(raw, &pending); err != nil {
+		a.internalError(w, "decode oauth signup", err)
+		return
+	}
+	receipt := choices.receipt(pending.Provider)
+	user, err := a.oauthUser(r.Context(), pending.Provider, pending.Profile, &receipt)
+	if err != nil {
+		a.internalError(w, "complete oauth signup", err)
+		return
+	}
+	if a.startSession(w, r, user) {
+		writeJSON(w, http.StatusOK, map[string]string{"redirect_url": oauthCabinetURL(pending.Intent)})
+	}
 }
 
 // oauthLink привязывает вход через провайдера к аккаунту из Настроек и
@@ -262,49 +358,77 @@ func (a *API) sessionUser(r *http.Request) (uuid.UUID, bool) {
 
 // oauthUser находит или заводит аккаунт: сначала по привязке (провайдер, id),
 // потом по почте провайдера (привязка к существующему аккаунту), иначе новый.
-func (a *API) oauthUser(ctx context.Context, provider string, prof oauthProfile) (db.User, error) {
-	uid, err := a.Q.GetUserIdentity(ctx, db.GetUserIdentityParams{Provider: provider, Subject: prof.Subject})
+func (a *API) oauthUser(ctx context.Context, provider string, prof oauthProfile, consent *registrationReceipt) (db.User, error) {
+	identity := db.GetUserIdentityParams{Provider: provider, Subject: prof.Subject}
+	uid, err := a.Q.GetUserIdentity(ctx, identity)
 	if err == nil {
 		return a.Q.GetUserByID(ctx, uid)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return db.User{}, fmt.Errorf("get identity: %w", err)
 	}
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		return db.User{}, fmt.Errorf("begin OAuth signup: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := a.Q.WithTx(tx)
+
 	var user db.User
 	email := normalizeEmail(prof.Email)
+	var emailPtr *string
 	if email != "" {
-		user, err = a.Q.GetUserByEmail(ctx, &email)
-		switch {
-		case err == nil:
-			if !user.EmailVerifiedAt.Valid {
-				// Почту владеет тот, кто вошёл через провайдера. Пароль, заданный
-				// при неподтверждённой регистрации, мог задать кто угодно —
-				// сбрасываем его и закрываем чужие сессии.
-				if err := a.Q.VerifyUserDropPassword(ctx, user.ID); err != nil {
-					return db.User{}, fmt.Errorf("verify linked user: %w", err)
-				}
-				_ = a.Sessions.DeleteAllForUser(ctx, user.ID)
-			}
-		case errors.Is(err, pgx.ErrNoRows):
-			user, err = a.Q.CreateOAuthUser(ctx, &email)
+		emailPtr = &email
+		user, err = q.GetOAuthUserByEmail(ctx, emailPtr)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return db.User{}, fmt.Errorf("get user by email: %w", err)
+		}
+	}
+	newUser := user.ID == uuid.Nil
+	verifyExisting := !newUser && !user.EmailVerifiedAt.Valid
+	if newUser || verifyExisting {
+		if consent == nil || !consent.OfferAccepted {
+			return db.User{}, errOAuthConsentRequired
+		}
+		raw, err := consent.forEmail(email)
+		if err != nil {
+			return db.User{}, fmt.Errorf("encode registration consents: %w", err)
+		}
+		if newUser {
+			user, err = q.CreateOAuthUser(ctx, db.CreateOAuthUserParams{Email: emailPtr, RegistrationConsents: raw})
 			if err != nil {
 				return db.User{}, fmt.Errorf("create user: %w", err)
 			}
-		default:
-			return db.User{}, fmt.Errorf("get user by email: %w", err)
-		}
-	} else {
-		user, err = a.Q.CreateOAuthUser(ctx, nil)
-		if err != nil {
-			return db.User{}, fmt.Errorf("create user: %w", err)
+		} else {
+			// Пароль и отметки до проверки почты мог оставить другой человек.
+			if err := q.VerifyUserDropPassword(ctx, db.VerifyUserDropPasswordParams{ID: user.ID, RegistrationConsents: raw}); err != nil {
+				return db.User{}, fmt.Errorf("verify linked user: %w", err)
+			}
+			user, err = q.GetUserByID(ctx, user.ID)
+			if err != nil {
+				return db.User{}, fmt.Errorf("get verified user: %w", err)
+			}
 		}
 	}
-	if err := a.Q.CreateUserIdentity(ctx, db.CreateUserIdentityParams{
+	if err := q.CreateUserIdentity(ctx, db.CreateUserIdentityParams{
 		Provider: provider, Subject: prof.Subject, UserID: user.ID, Label: labelPtr(prof.Label),
 	}); err != nil {
 		return db.User{}, fmt.Errorf("create identity: %w", err)
 	}
-	return a.Q.GetUserByID(ctx, user.ID)
+	linkedUser, err := q.GetUserIdentity(ctx, identity)
+	if err != nil {
+		return db.User{}, fmt.Errorf("get linked identity: %w", err)
+	}
+	if linkedUser != user.ID {
+		return db.User{}, errors.New("OAuth identity belongs to another account")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return db.User{}, fmt.Errorf("commit OAuth signup: %w", err)
+	}
+	if verifyExisting {
+		_ = a.Sessions.DeleteAllForUser(ctx, user.ID)
+	}
+	return user, nil
 }
 
 var oauthHTTP = &http.Client{Timeout: 10 * time.Second}

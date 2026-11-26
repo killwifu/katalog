@@ -1,43 +1,24 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { saveMetrikaConsent, useMetrikaConsent } from '@/lib/metrikaConsent'
 import s from './landing.module.css'
 
-// Плашка о cookie при первом заходе (макет 04): закреплена внизу экрана,
-// «Принять» скрывает её и запоминает выбор. Показывается после гидратации:
-// страница статическая и одинакова для всех, а выбор живёт в браузере.
-const KEY = 'cookie-consent'
-
 export function CookieBanner() {
-  const [show, setShow] = useState(false)
-  useEffect(() => {
-    try {
-      setShow(localStorage.getItem(KEY) !== '1')
-    } catch {
-      // Хранилище недоступно (приватный режим): не донимаем плашкой на каждом шаге.
-    }
-  }, [])
-  if (!show) return null
+  if (useMetrikaConsent() !== null) return null
   return (
     <div className={s.cookie} role="region" aria-label="Уведомление о cookie">
       <p>
-        Мы используем файлы cookie, чтобы сайт работал корректно, и собираем обезличенную статистику посещений.
-        Подробнее — в <a href="/privacy">Политике конфиденциальности</a>.
+        Технические cookie помогают сайту работать. Яндекс Метрика собирает статистику посещений с вашего согласия.
+        {' '}<a href="/legal/consent-metrika">Подробнее об обработке данных</a>.
       </p>
-      <button
-        type="button"
-        className={`${s.btn} ${s.btnPrimary}`}
-        onClick={() => {
-          try {
-            localStorage.setItem(KEY, '1')
-          } catch {
-            // не запомнится — покажется на следующей странице
-          }
-          setShow(false)
-        }}
-      >
-        Принять
-      </button>
+      <div className={s.cookieActions}>
+        <button type="button" className={s.btn} onClick={() => saveMetrikaConsent('rejected')}>
+          Отклонить
+        </button>
+        <button type="button" className={`${s.btn} ${s.btnPrimary}`} onClick={() => saveMetrikaConsent('accepted')}>
+          Принять
+        </button>
+      </div>
     </div>
   )
 }

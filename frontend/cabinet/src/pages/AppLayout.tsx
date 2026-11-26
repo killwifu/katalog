@@ -221,6 +221,7 @@ export function AppLayout() {
                 <Icon as={LogOut} className="nav__ico" />
                 Выйти
               </button>
+              <AccountLegalLinks />
             </div>
           )}
         </header>
@@ -321,8 +322,20 @@ function AccountMenu({ shop, onLogout }: { shop: Shop; onLogout: () => void }) {
             <Icon as={LogOut} size={18} />
             Выйти
           </button>
+          <AccountLegalLinks menuItems />
         </div>
       )}
+    </div>
+  )
+}
+
+function AccountLegalLinks({ menuItems = false }: { menuItems?: boolean }) {
+  const role = menuItems ? 'menuitem' : undefined
+  return (
+    <div className="acct__legal" role="group" aria-label="Документы">
+      <a href="/terms" target="_blank" rel="noopener noreferrer" role={role}>Оферта</a>
+      <a href="/privacy" target="_blank" rel="noopener noreferrer" role={role}>Персональные данные</a>
+      <a href="/legal" target="_blank" rel="noopener noreferrer" role={role}>Все документы</a>
     </div>
   )
 }

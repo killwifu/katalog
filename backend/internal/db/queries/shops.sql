@@ -16,19 +16,32 @@ ORDER BY created_at;
 -- Тенант-изоляция: обновление только владельцем (owner_id из сессии).
 -- name: UpdateShop :one
 UPDATE shops
-SET name        = $3,
-    description = $4,
-    contacts    = $5,
-    settings    = $6,
+SET name        = coalesce(sqlc.narg(name)::text, name),
+    description = coalesce(sqlc.narg(description)::text, description),
+    contacts    = coalesce(sqlc.narg(contacts)::jsonb, contacts),
+    settings    = coalesce(sqlc.narg(settings)::jsonb, settings),
+    contact_publication = CASE
+        WHEN sqlc.narg(contact_publication)::jsonb IS NOT NULL THEN sqlc.narg(contact_publication)::jsonb
+        WHEN (sqlc.arg(revoke_contact_publication)::boolean
+            OR (sqlc.narg(contacts)::jsonb IS NOT NULL AND sqlc.narg(contacts)::jsonb IS DISTINCT FROM contacts))
+            AND NOT (contact_publication ? 'revoked_at')
+        THEN contact_publication || jsonb_build_object('revoked_at', now())
+        ELSE contact_publication
+    END,
     updated_at  = now()
-WHERE id = $1 AND owner_id = $2
+WHERE id = sqlc.arg(id) AND owner_id = sqlc.arg(owner_id)
+    AND (sqlc.narg(contact_publication)::jsonb IS NULL OR slug = sqlc.arg(expected_slug)::citext)
 RETURNING *;
 
 -- Смена адреса — отдельным запросом: она ограничена по частоте и должна
 -- отмечать дату, а обычное сохранение настроек этого делать не должно.
 -- name: UpdateShopSlug :one
 UPDATE shops
-SET slug = $3, slug_changed_at = now(), updated_at = now()
+SET slug = $3, slug_changed_at = now(), updated_at = now(),
+    contact_publication = CASE
+        WHEN contact_publication ? 'revoked_at' THEN contact_publication
+        ELSE contact_publication || jsonb_build_object('revoked_at', now())
+    END
 WHERE id = $1 AND owner_id = $2
 RETURNING *;
 

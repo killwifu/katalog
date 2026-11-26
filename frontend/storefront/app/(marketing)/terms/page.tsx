@@ -1,33 +1,10 @@
 import type { Metadata } from 'next'
+import { LegalDocument } from '@/components/site/LegalDocument'
+import { legalDocuments } from '@/lib/legalDocuments'
 
-export const metadata: Metadata = { title: 'Оферта — вуад' }
+const document = legalDocuments['terms']
+export const metadata: Metadata = { title: `${document.title} — вуад` }
 
-// Текст — плейсхолдер: заменить на согласованную юристами редакцию.
-export default function TermsPage() {
-  return (
-    <main className="page legal">
-      <h1>Публичная оферта</h1>
-      <p>
-        Настоящий документ является публичной офертой сервиса «вуад». Используя
-        сервис, вы принимаете условия настоящей оферты в полном объёме.
-      </p>
-      <h2>1. Предмет</h2>
-      <p>
-        Сервис предоставляет продавцу инструменты для публикации фото-каталогов
-        и приёма обращений покупателей через внешние мессенджеры. [Плейсхолдер:
-        полный текст оферты.]
-      </p>
-      <h2>2. Тарифы и оплата</h2>
-      <p>
-        Тарифы, лимиты и порядок оплаты опубликованы в кабинете продавца.
-        [Плейсхолдер.]
-      </p>
-      <h2>3. Ответственность</h2>
-      <p>
-        Ответственность за размещаемый контент несёт продавец. Порядок работы
-        с нарушениями описан в <a href="/content-policy">политике контента</a>.
-        [Плейсхолдер.]
-      </p>
-    </main>
-  )
+export default function Page() {
+  return <LegalDocument document={document} file="terms" />
 }

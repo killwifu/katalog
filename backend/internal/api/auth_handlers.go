@@ -23,6 +23,7 @@ type registerRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 	signupIntent
+	registrationChoices
 }
 
 type userResponse struct {
@@ -173,7 +174,7 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid_email", "invalid email address")
 		return
 	}
-	if !validNewPassword(w, req.Password) {
+	if !validNewPassword(w, req.Password) || !req.validate(w) {
 		return
 	}
 
@@ -190,9 +191,15 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, "hash password", err)
 		return
 	}
+	consents, err := req.receipt("email").forEmail(email)
+	if err != nil {
+		a.internalError(w, "encode registration consents", err)
+		return
+	}
 	user, err := a.Q.CreateUser(r.Context(), db.CreateUserParams{
-		Email:        &email,
-		PasswordHash: &hash,
+		Email:                &email,
+		PasswordHash:         &hash,
+		RegistrationConsents: consents,
 	})
 	// Проверка выше и вставка не атомарны: параллельные регистрации одного
 	// адреса обе проходят проверку, и вторая упиралась в UNIQUE — 500 вместо 409.

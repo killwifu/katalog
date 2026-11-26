@@ -3,10 +3,20 @@ type MetrikaWindow = Window & {
 }
 
 let lastView: string | undefined
+let config: Promise<number | undefined> | undefined
+
+async function loadCounter() {
+  const response = await fetch('/t')
+  if (response.status !== 200) return
+  const { counterId } = await response.json()
+  if (Number.isSafeInteger(counterId) && counterId > 0) return counterId as number
+}
 
 // Загружается только при включённом счётчике. Query и hash не отправляем:
 // в них могут быть поисковые запросы и токены доступа.
-export function trackPage(counterId: number, pathname: string) {
+export async function trackPage(pathname: string, isActive: () => boolean) {
+  const counterId = await (config ??= loadCounter())
+  if (!counterId || !isActive()) return
   const browser = window as MetrikaWindow
   const queue: unknown[][] = []
   browser.ym ??= Object.assign((...args: unknown[]) => queue.push(args), { a: queue, l: Date.now() })

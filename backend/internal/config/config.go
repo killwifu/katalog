@@ -2,11 +2,15 @@
 package config
 
 import (
+	_ "embed"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 )
+
+//go:embed legal/consent-public.txt
+var contactConsentText string
 
 type Config struct {
 	// HTTPAddr — адрес API-сервера, например ":8080".
@@ -41,6 +45,8 @@ type Config struct {
 	RevalidateSecret string
 	// SiteURL — публичный базовый URL (ссылки в письмах: сброс пароля и т.п.).
 	SiteURL string
+	// ContactConsentText — утверждённый текст согласия. Пустой файл отключает публикацию контактов.
+	ContactConsentText string
 	// SentryDSN — куда фронты шлют свои ошибки (GET /api/v1/public/config).
 	// DSN публичен по устройству Sentry; бэкенд читает его сам в errreport.
 	SentryDSN string
@@ -146,6 +152,7 @@ func (b BillingConfig) Days(year bool) int {
 
 func Load() Config {
 	return Config{
+		ContactConsentText:      strings.TrimSpace(contactConsentText),
 		HTTPAddr:                getenv("HTTP_ADDR", ":8080"),
 		WorkerHealthAddr:        getenv("WORKER_HEALTH_ADDR", ":8081"),
 		DatabaseURL:             getenv("DATABASE_URL", "postgres://katalog:katalog@localhost:5432/katalog?sslmode=disable"),

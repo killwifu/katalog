@@ -21,7 +21,7 @@ func TestRegisterRaceSameEmail(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			codes[i], _ = newClient(t).do("POST", "/api/v1/auth/register",
-				map[string]string{"email": email, "password": "password123"})
+				registrationPayload(email, "password123"))
 		}(i)
 	}
 	wg.Wait()
@@ -45,9 +45,9 @@ func TestAccountPasswordMaxLength(t *testing.T) {
 	long := strings.Repeat("п", 129)
 	c := newClient(t)
 	c.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": uniqueEmail(), "password": long}, http.StatusBadRequest, nil)
+		registrationPayload(uniqueEmail(), long), http.StatusBadRequest, nil)
 	c.mustJSON("POST", "/api/v1/auth/register",
-		map[string]string{"email": uniqueEmail(), "password": strings.Repeat("п", 128)}, http.StatusCreated, nil)
+		registrationPayload(uniqueEmail(), strings.Repeat("п", 128)), http.StatusCreated, nil)
 	c.mustJSON("POST", "/api/v1/auth/password/change",
 		map[string]string{"current_password": strings.Repeat("п", 128), "new_password": long}, http.StatusBadRequest, nil)
 	// Вход с заведомо длинным паролем — обычный отказ, не 400 и не 500.
