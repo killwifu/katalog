@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -288,6 +289,43 @@ func TestTrial(t *testing.T) {
 	if b := getBilling(c, shop.ID); b.Plan != "free" || b.TrialAvailable || b.TrialEndsAt == nil {
 		t.Fatalf("after trial end: %+v", b)
 	}
+}
+
+func TestTrialSingleUsePerAccount(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	first, second := createShop(c), createShop(c)
+
+	var wg sync.WaitGroup
+	results := make(chan string, 2)
+	for _, shop := range []shopJSON{first, second} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			status, body := c.do("POST", "/api/v1/shops/"+shop.ID+"/billing/trial", nil)
+			switch status {
+			case http.StatusNoContent:
+				results <- shop.ID
+			case http.StatusConflict:
+			default:
+				t.Errorf("trial: %d %s", status, body)
+			}
+		}()
+	}
+	wg.Wait()
+	close(results)
+	if len(results) != 1 {
+		t.Fatalf("trial activated on %d shops, want one", len(results))
+	}
+	used, unused := <-results, second.ID
+	if used == second.ID {
+		unused = first.ID
+	}
+	if getBilling(c, unused).TrialAvailable {
+		t.Error("second shop advertises trial even though the owner used it")
+	}
+	c.mustJSON("DELETE", "/api/v1/shops/"+used, nil, http.StatusNoContent, nil)
+	c.mustJSON("POST", "/api/v1/shops/"+unused+"/billing/trial", nil, http.StatusConflict, nil)
 }
 
 // TestFreePlanRestrictions: на Бесплатном аналитика и включение водяного

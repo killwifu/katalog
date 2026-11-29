@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, errorText } from '../api'
 import { readIntent } from '../lib/signupIntent'
 import { setRegistrationDraft } from './AuthPage'
@@ -37,20 +37,21 @@ export function CheckEmailPage() {
 
   // «Изменить почту» — аккаунт ещё пустой, удаляем его и возвращаемся
   // к регистрации с заполненными полями (заметка макета).
-  const change = async () => {
-    const email = me.data?.email ?? ''
-    try {
-      await api.cancelRegistration()
-    } catch {
-      // Уже подтверждён — регистрация не нужна.
-      void navigate({ to: '/' })
-      return
-    }
-    queryClient.clear()
-    setRegistrationDraft({ email, password: '' })
-    const i = readIntent()
-    void navigate({ to: '/register', search: i.trial ? { trial: 1 as const } : i.plan ? { plan: i.plan, ...(i.period === 'year' ? { period: 'year' } : {}) } : {} })
-  }
+  const change = useMutation({
+    mutationFn: api.cancelRegistration,
+    onMutate: () => setError(''),
+    onSuccess: () => {
+      const email = me.data?.email ?? ''
+      queryClient.clear()
+      setRegistrationDraft({ email, password: '' })
+      const i = readIntent()
+      void navigate({ to: '/register', search: i.trial ? { trial: 1 as const } : i.plan ? { plan: i.plan, ...(i.period === 'year' ? { period: 'year' } : {}) } : {} })
+    },
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === 'already_verified') void navigate({ to: '/' })
+      else setError(errorText(e))
+    },
+  })
 
   return (
     <AuthShell>
@@ -67,7 +68,7 @@ export function CheckEmailPage() {
       <div className="au__stack">
         <ResendButton left={left} busy={resend.isPending} onClick={() => resend.mutate()} />
         {error && <FieldError>{error}</FieldError>}
-        <button type="button" className="au-center lnk" onClick={() => void change()}>
+        <button type="button" className="au-center lnk" disabled={change.isPending} onClick={() => change.mutate()}>
           Изменить почту
         </button>
       </div>
@@ -82,31 +83,66 @@ export function VerifyEmailPage() {
   const { token } = useSearch({ from: '/verify-email' })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const started = useRef(false)
-  const [failed, setFailed] = useState(false)
+  const { state, retry } = useEmailConfirmation(token, api.verifyEmail)
 
   useEffect(() => {
-    // StrictMode запускает эффект дважды — одноразовый токен второй раз
-    // уже не сработал бы.
-    if (started.current) return
-    started.current = true
-    api.verifyEmail(token).then(
-      () => {
-        queryClient.clear()
-        void navigate({ to: '/' })
-      },
-      () => setFailed(true),
-    )
-  }, [token, navigate, queryClient])
+    if (state.status !== 'confirmed') return
+    queryClient.clear()
+    void navigate({ to: '/' })
+  }, [state.status, navigate, queryClient])
 
-  if (!failed) {
-    return (
-      <AuthShell>
-        <AuthHead title="Подтверждаем почту…" />
-      </AuthShell>
+  const error = state.status === 'failed' ? state.error : null
+  if (!token || isInvalidToken(error)) return <VerifyLinkExpired />
+  if (state.status === 'failed') return <LinkVerificationError error={error} retry={retry} />
+  return (
+    <AuthShell>
+      <AuthHead title="Подтверждаем почту…" />
+    </AuthShell>
+  )
+}
+
+type ConfirmationState = { status: 'pending' | 'confirmed' } | { status: 'failed'; error: unknown }
+
+function useEmailConfirmation(token: string, request: (token: string) => Promise<unknown>) {
+  const started = useRef<string | null>(null)
+  const inFlight = useRef<string | null>(null)
+  const [state, setState] = useState<ConfirmationState>({ status: 'pending' })
+  const retry = useCallback(() => {
+    if (!token || inFlight.current === token) return
+    inFlight.current = token
+    setState({ status: 'pending' })
+    const finish = (result: ConfirmationState) => {
+      if (inFlight.current !== token) return
+      inFlight.current = null
+      setState(result)
+    }
+    void request(token).then(
+      () => finish({ status: 'confirmed' }),
+      (error: unknown) => finish({ status: 'failed', error }),
     )
-  }
-  return <VerifyLinkExpired />
+  }, [token, request])
+  useEffect(() => {
+    // StrictMode запускает эффект дважды, а токен одноразовый.
+    if (started.current === token) return
+    started.current = token
+    retry()
+  }, [token, retry])
+  return { state, retry }
+}
+
+function isInvalidToken(error: unknown) {
+  return error instanceof ApiError && error.code === 'invalid_token'
+}
+
+function LinkVerificationError({ error, retry }: { error: unknown; retry: () => void }) {
+  return (
+    <AuthShell>
+      <StatusIcon kind="error" />
+      <AuthHead title="Не удалось проверить ссылку" />
+      <FieldError>{errorText(error)}</FieldError>
+      <button type="button" className="btn btn--primary au-btn" onClick={retry}>Повторить</button>
+    </AuthShell>
+  )
 }
 
 function VerifyLinkExpired() {
@@ -167,6 +203,7 @@ export function ForgotPasswordPage() {
   const [left, restart] = useCooldown(60)
   const send = useMutation({
     mutationFn: () => api.forgotPassword(email.trim()),
+    onMutate: () => setError(''),
     onSuccess: () => {
       setSent(true)
       restart()
@@ -205,6 +242,7 @@ export function ForgotPasswordPage() {
         <p className="au-small">Письма нет? Проверьте папку «Спам».</p>
         <div className="au__stack">
           <ResendButton left={left} busy={send.isPending} onClick={() => send.mutate()} />
+          {error && <FieldError>{error}</FieldError>}
           {back}
         </div>
       </AuthShell>
@@ -258,7 +296,7 @@ export function ResetPasswordPage() {
     mutationFn: () => api.resetPassword(token, password),
     onSuccess: (r) => setDoneEmail(r.email ?? null),
     onError: (e) => {
-      if (e instanceof ApiError && e.code === 'invalid_token') setExpired(true)
+      if (isInvalidToken(e)) setExpired(true)
       else setErrors({ password: errorText(e) })
     },
   })
@@ -283,7 +321,7 @@ export function ResetPasswordPage() {
       </AuthShell>
     )
   }
-  if (!token || check.isError || expired) {
+  if (!token || isInvalidToken(check.error) || expired) {
     return (
       <AuthShell>
         <StatusIcon kind="error" />
@@ -294,7 +332,10 @@ export function ResetPasswordPage() {
       </AuthShell>
     )
   }
-  if (check.isPending) {
+  if (!check.data && check.error && !check.isFetching) {
+    return <LinkVerificationError error={check.error} retry={() => void check.refetch()} />
+  }
+  if (!check.data) {
     return (
       <AuthShell>
         <AuthHead title="Новый пароль" lead="Проверяем ссылку…" />
@@ -343,33 +384,32 @@ export function ResetPasswordPage() {
 // становится почтой для входа, кнопка ведёт в «Настройки».
 export function ConfirmEmailPage() {
   const { token } = useSearch({ from: '/confirm-email' })
-  const started = useRef(false)
-  const [state, setState] = useState<'pending' | 'ok' | 'failed'>('pending')
-  useEffect(() => {
-    if (started.current) return
-    started.current = true
-    api.confirmEmailChange(token).then(
-      () => setState('ok'),
-      () => setState('failed'),
-    )
-  }, [token])
+  const { state, retry } = useEmailConfirmation(token, api.confirmEmailChange)
+  const error = state.status === 'failed' ? state.error : null
+  const expired = !token || isInvalidToken(error)
+  const emailTaken = Boolean(token) && error instanceof ApiError && error.code === 'email_taken'
+  const confirmed = token && state.status === 'confirmed'
+  if (state.status === 'failed' && !expired && !emailTaken) return <LinkVerificationError error={error} retry={retry} />
 
   return (
     <AuthShell>
-      {state === 'pending' && <AuthHead title="Подтверждаем почту…" />}
-      {state === 'ok' && (
+      {!expired && !emailTaken && !confirmed && <AuthHead title="Подтверждаем почту…" />}
+      {confirmed && (
         <>
           <StatusIcon kind="ok" />
           <AuthHead title="Почта подтверждена" lead="Теперь входите в кабинет с новой почтой." />
         </>
       )}
-      {state === 'failed' && (
+      {(expired || emailTaken) && (
         <>
           <StatusIcon kind="error" />
-          <AuthHead title="Ссылка устарела" lead="Ссылка из письма больше не действует. Укажите новую почту в настройках ещё раз." />
+          <AuthHead
+            title={emailTaken ? errorText(error) : 'Ссылка устарела'}
+            lead={emailTaken ? 'Укажите другой адрес почты в настройках.' : 'Ссылка из письма больше не действует. Укажите новую почту в настройках ещё раз.'}
+          />
         </>
       )}
-      {state !== 'pending' && (
+      {(expired || emailTaken || confirmed) && (
         <Link to="/settings" className="btn btn--primary au-btn">
           Перейти в настройки
         </Link>

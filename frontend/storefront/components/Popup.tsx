@@ -1,7 +1,7 @@
 'use client'
 
 import { X } from 'lucide-react'
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from 'react'
 
 // Всплывающий список витрины (макет 15): на десктопе и планшете — панель
 // под кнопкой, на телефоне — нижняя шторка с затемнением (раскладка в CSS:
@@ -21,20 +21,31 @@ export function Popup({
   children: ReactNode
 }) {
   const startY = useRef<number | null>(null)
+  const dismiss = useCallback(() => {
+    root.current?.querySelector('button')?.focus()
+    onClose()
+  }, [onClose, root])
+
   useEffect(() => {
+    const container = root.current
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') dismiss()
     }
     const onDown = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) onClose()
+      if (!container?.contains(e.target as Node)) onClose()
     }
+    const onFocusOut = (e: FocusEvent) => {
+      if (e.relatedTarget && !container?.contains(e.relatedTarget as Node)) onClose()
+    }
+    container?.addEventListener('focusout', onFocusOut)
     document.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onDown)
     return () => {
+      container?.removeEventListener('focusout', onFocusOut)
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onDown)
     }
-  }, [onClose, root])
+  }, [dismiss, onClose, root])
 
   return (
     <>
@@ -53,7 +64,7 @@ export function Popup({
       >
         <div className="sfpop__head">
           <strong>{title}</strong>
-          <button type="button" onClick={onClose} aria-label="Закрыть">
+          <button type="button" onClick={dismiss} aria-label="Закрыть">
             <X size={18} strokeWidth={1.6} aria-hidden="true" />
           </button>
         </div>

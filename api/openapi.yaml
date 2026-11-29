@@ -185,6 +185,11 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: payment_pending — у одной из витрин есть незавершённая оплата.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
@@ -675,7 +680,9 @@ paths:
                     full_name: { type: string, maxLength: 200 }
                     document_version: { type: string }
                     shop_url: { type: string, format: uri }
-                settings: { type: object }
+                settings:
+                  type: object
+                  description: Переданные ключи верхнего уровня заменяются, остальные сохраняются.
       responses:
         "200":
           description: Обновлено
@@ -705,6 +712,11 @@ paths:
         "204": { description: Удалено }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: payment_pending — у витрины есть незавершённая оплата.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/v1/shops/{shopID}/logo/presign:
     parameters:
@@ -904,7 +916,9 @@ paths:
                   scheduled: { type: boolean }
         "400": { $ref: "#/components/responses/BadRequest" }
         "409":
-          description: Этот тариф уже текущий (error=plan_is_current)
+          description: >-
+            Тариф уже текущий (error=plan_is_current) или другая оплата
+            ещё не завершена (error=payment_pending).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

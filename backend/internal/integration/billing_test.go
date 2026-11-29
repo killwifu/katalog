@@ -1,9 +1,11 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,14 +22,23 @@ import (
 // Рекуррентный платёж (с payment_method_id) «оплачивается» сразу; обычный
 // висит в pending, пока тест не вызовет succeed().
 type fakeYooKassa struct {
-	mu       sync.Mutex
-	seq      int
-	payments map[string]*billing.Payment
-	srv      *httptest.Server
+	mu               sync.Mutex
+	seq              int
+	payments         map[string]*billing.Payment
+	keys             map[string]string
+	requests         map[string][]byte
+	rejectNextCreate bool
+	failNextCreate   bool
+	dropNextResponse bool
+	srv              *httptest.Server
 }
 
 func newFakeYooKassa() *fakeYooKassa {
-	f := &fakeYooKassa{payments: map[string]*billing.Payment{}}
+	f := &fakeYooKassa{
+		payments: map[string]*billing.Payment{},
+		keys:     map[string]string{},
+		requests: map[string][]byte{},
+	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
 	return f
 }
@@ -37,14 +48,29 @@ func (f *fakeYooKassa) handle(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/payments":
-		var req struct {
-			Amount            billing.Amount    `json:"amount"`
-			SavePaymentMethod bool              `json:"save_payment_method"`
-			PaymentMethodID   string            `json:"payment_method_id"`
-			Metadata          map[string]string `json:"metadata"`
+		key := r.Header.Get("Idempotence-Key")
+		if f.failNextCreate {
+			f.failNextCreate = false
+			http.Error(w, "failed before creating payment", http.StatusInternalServerError)
+			return
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if f.rejectNextCreate {
+			f.rejectNextCreate = false
+			http.Error(w, "create rejected", http.StatusBadRequest)
+			return
+		}
+		var req billing.CreatePaymentRequest
+		raw, err := io.ReadAll(r.Body)
+		if err != nil || key == "" || json.Unmarshal(raw, &req) != nil {
+			http.Error(w, "invalid create request", http.StatusBadRequest)
+			return
+		}
+		if id, ok := f.keys[key]; ok {
+			if !bytes.Equal(raw, f.requests[key]) {
+				http.Error(w, "same idempotence key reused with different body", http.StatusConflict)
+				return
+			}
+			writeFakeJSON(w, f.payments[id])
 			return
 		}
 		f.seq++
@@ -72,6 +98,13 @@ func (f *fakeYooKassa) handle(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		f.payments[p.ID] = p
+		f.keys[key] = p.ID
+		f.requests[key] = raw
+		if f.dropNextResponse {
+			f.dropNextResponse = false
+			http.Error(w, "result unknown to client", http.StatusInternalServerError)
+			return
+		}
 		writeFakeJSON(w, p)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/payments/"):
 		id := strings.TrimPrefix(r.URL.Path, "/payments/")
@@ -580,4 +613,561 @@ func TestReconcileStuckPayments(t *testing.T) {
 			t.Fatal("продление не состоялось: зависший платёж заблокировал списание")
 		}
 	})
+}
+
+func TestManualCheckoutResumesSameUpgrade(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 9, "pm-repeat-checkout")
+	before := getBilling(c, shop.ID)
+	path := "/api/v1/shops/" + shop.ID + "/billing/subscribe"
+	body := map[string]string{"plan": "business", "period": "month"}
+
+	type checkout struct {
+		ID  string `json:"payment_id"`
+		URL string `json:"confirmation_url"`
+	}
+	const requests = 4
+	var results [requests]checkout
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.mustJSON("POST", path, body, http.StatusOK, &results[i])
+		}()
+	}
+	wg.Wait()
+	first := results[0]
+	if first.ID == "" || first.URL == "" {
+		t.Fatalf("missing checkout: %+v", first)
+	}
+	for _, repeat := range results[1:] {
+		if repeat != first {
+			t.Fatalf("duplicate checkout: %+v != %+v", repeat, first)
+		}
+	}
+	if amount := ykAmount(t, first.ID); amount != "240.00" {
+		t.Fatalf("upgrade price %s, want 240.00 RUB", amount)
+	}
+
+	// A dropped webhook does not allow paying a second time.
+	env.yk.succeedByOurID(t, first.ID)
+	var settled checkout
+	c.mustJSON("POST", path, body, http.StatusOK, &settled)
+	if settled.ID != first.ID || settled.URL != "" {
+		t.Fatalf("settled checkout: %+v, want original id without redirect", settled)
+	}
+	after := getBilling(c, shop.ID)
+	if after.Plan != "business" || !before.Subscription.PeriodEnd.Equal(after.Subscription.PeriodEnd) {
+		t.Fatalf("invalid entitlement after upgrade: %+v", after)
+	}
+	var payments int
+	if err := env.pool.QueryRow(t.Context(), "SELECT count(*) FROM payments WHERE shop_id = $1", shop.ID).Scan(&payments); err != nil || payments != 1 {
+		t.Fatalf("shop payments = %d, err %v, want 1", payments, err)
+	}
+}
+
+func TestManualCheckoutRecoversAmbiguousProviderResponse(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := createShop(c)
+	path := "/api/v1/shops/" + shop.ID
+	body := map[string]string{"plan": "standard", "period": "year"}
+	env.yk.mu.Lock()
+	env.yk.dropNextResponse = true
+	env.yk.mu.Unlock()
+	c.mustJSON("POST", path+"/billing/subscribe", body, http.StatusBadGateway, nil)
+
+	var originalID string
+	if err := env.pool.QueryRow(t.Context(), "SELECT id FROM payments WHERE shop_id = $1 AND status = 'pending'", shop.ID).Scan(&originalID); err != nil {
+		t.Fatalf("uncertain provider reply must leave a recoverable intent: %v", err)
+	}
+	// The provider must see byte-for-byte identical request data even when a
+	// value used to construct the request changed since the first attempt.
+	c.mustJSON("PATCH", path, map[string]string{"slug": uniqueSlug()}, http.StatusOK, nil)
+	reusedID := subscribe(c, shop.ID, "standard", "year")
+	if reusedID != originalID {
+		t.Fatalf("new payment %s after ambiguous response, want same %s", reusedID, originalID)
+	}
+	if got := ykAmount(t, reusedID); got != "3510.00" {
+		t.Fatalf("yearly payment amount: %s, want 3510.00", got)
+	}
+	payByOurID(c, reusedID)
+	b := getBilling(c, shop.ID)
+	if b.Plan != "standard" || b.Subscription == nil || b.Subscription.Period != "year" {
+		t.Fatalf("annual payment did not activate annual subscription: %+v", b)
+	}
+}
+
+func TestManualCheckoutReplacesExpiredProviderPayment(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := createShop(c)
+	first := subscribe(c, shop.ID, "standard", "month")
+	path := "/api/v1/shops/" + shop.ID + "/billing/subscribe"
+	status, body := c.do("POST", path, map[string]string{"plan": "standard", "period": "year"})
+	if status != http.StatusConflict || !strings.Contains(string(body), "payment_pending") {
+		t.Fatalf("another selection before checkout ends: %d %s", status, body)
+	}
+	// No webhook from the provider. The new checkout should look up and
+	// finalize the old checkout before opening another plan or period.
+	env.yk.cancelByOurID(t, first)
+	second := subscribe(c, shop.ID, "standard", "year")
+	if second == first {
+		t.Fatal("canceled checkout was reused")
+	}
+	if got := ykAmount(t, second); got != "3510.00" {
+		t.Fatalf("replacement amount: %s, want 3510.00", got)
+	}
+}
+
+func TestManualCheckoutAfterDefiniteProviderRejection(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := createShop(c)
+	env.yk.mu.Lock()
+	env.yk.rejectNextCreate = true
+	env.yk.mu.Unlock()
+	c.mustJSON("POST", "/api/v1/shops/"+shop.ID+"/billing/subscribe", map[string]string{"plan": "standard"}, http.StatusBadGateway, nil)
+	subscribe(c, shop.ID, "pro", "month")
+}
+
+func TestManualCheckoutStopsRetryAfterProviderKeyWindow(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := createShop(c)
+	path := "/api/v1/shops/" + shop.ID + "/billing/subscribe"
+	body := map[string]string{"plan": "standard", "period": "month"}
+	env.yk.mu.Lock()
+	env.yk.dropNextResponse = true
+	env.yk.mu.Unlock()
+	c.mustJSON("POST", path, body, http.StatusBadGateway, nil)
+	mustExec(t, "UPDATE payments SET created_at = now() - interval '3 hours' WHERE shop_id = $1", shop.ID)
+	if err := env.processor.HandleBillingReconcile(t.Context(), tasks.NewBillingReconcile()); err != nil {
+		t.Fatalf("reconciliation: %v", err)
+	}
+	var originalID, originalStatus string
+	if err := env.pool.QueryRow(t.Context(), "SELECT id, status FROM payments WHERE shop_id = $1", shop.ID).Scan(&originalID, &originalStatus); err != nil || originalStatus != "pending" {
+		t.Fatalf("reconciliation closed recoverable checkout: status %q, err %v", originalStatus, err)
+	}
+	mustExec(t, "UPDATE payments SET created_at = now() - interval '23 hours 1 minute' WHERE id = $1", originalID)
+	status, raw := c.do("POST", path, body)
+	if status != http.StatusConflict || !strings.Contains(string(raw), "payment_pending") {
+		t.Fatalf("old unknown checkout returned %d %s, want 409", status, raw)
+	}
+	mustExec(t, "UPDATE payments SET created_at = now() - interval '24 hours 1 minute' WHERE id = $1", originalID)
+	newID := subscribe(c, shop.ID, "standard", "month")
+	if newID == originalID {
+		t.Fatal("expired provider key was reused")
+	}
+	if got := ykAmount(t, newID); got != "390.00" {
+		t.Fatalf("fresh replacement amount: %s, want 390.00", got)
+	}
+}
+
+func TestConcurrentRecurringRenewalForSamePeriod(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 1, "pm-parallel-renewal")
+	ctx := t.Context()
+	blocker, err := env.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = blocker.Rollback(ctx) }()
+	// A read-compatible lock lets both workers observe a due subscription
+	// before either worker can reserve the charge.
+	if _, err := blocker.Exec(ctx, "LOCK TABLE payments IN SHARE MODE"); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := env.processor.HandleBillingRenew(ctx, tasks.NewBillingRenew()); err != nil {
+				t.Errorf("run renewal: %v", err)
+			}
+		}()
+	}
+	waitedForBoth := false
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var waiting int
+		if err := env.pool.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&waiting); err != nil {
+			t.Error(err)
+			break
+		}
+		if waiting == 2 {
+			waitedForBoth = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := blocker.Commit(ctx); err != nil {
+		t.Error(err)
+	}
+	wg.Wait()
+	if !waitedForBoth {
+		t.Fatal("failed to arrange two worker reservations concurrently")
+	}
+	var n int
+	if err := env.pool.QueryRow(ctx, "SELECT count(*) FROM payments WHERE shop_id = $1 AND recurring AND provider_payment_id IS NOT NULL", shop.ID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("concurrent recurring jobs created %d provider charges, want one, err %v", n, err)
+	}
+}
+
+func startAmbiguousRenewal(c *client, shopID string) (string, *billing.Payment) {
+	c.t.Helper()
+	env.yk.mu.Lock()
+	env.yk.dropNextResponse = true
+	env.yk.mu.Unlock()
+	if err := env.processor.HandleBillingRenew(c.t.Context(), tasks.NewBillingRenew()); err != nil {
+		c.t.Fatal(err)
+	}
+	var paymentID, status string
+	if err := env.pool.QueryRow(c.t.Context(),
+		"SELECT id, status FROM payments WHERE shop_id = $1 AND recurring", shopID,
+	).Scan(&paymentID, &status); err != nil || status != "pending" {
+		c.t.Fatalf("unknown renewal must remain pending, status %q, err %v", status, err)
+	}
+	env.yk.mu.Lock()
+	providerID := env.yk.keys[paymentID]
+	env.yk.mu.Unlock()
+	remote := env.yk.get(c.t, providerID)
+	if remote.Status != billing.StatusSucceeded {
+		c.t.Fatalf("fake provider did not accept renewal: %s", remote.Status)
+	}
+	return paymentID, remote
+}
+
+func TestRenewalVerifiedWebhookRecoversUnboundPayment(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 1, "pm-ambiguous-renewal")
+	before := getBilling(c, shop.ID).Subscription.PeriodEnd
+	paymentID, remote := startAmbiguousRenewal(c, shop.ID)
+
+	amount := remote.Amount
+	env.yk.mu.Lock()
+	remote.Amount.Value = "1.00"
+	env.yk.mu.Unlock()
+	postWebhook(c, ykNotification("payment.succeeded", remote), http.StatusNotFound)
+	env.yk.mu.Lock()
+	remote.Amount = amount
+	remote.Metadata["shop_id"] = uniqueSlug()
+	env.yk.mu.Unlock()
+	postWebhook(c, ykNotification("payment.succeeded", remote), http.StatusNotFound)
+
+	env.yk.mu.Lock()
+	remote.Metadata["shop_id"] = shop.ID
+	env.yk.mu.Unlock()
+	// Предыдущая версия ошибочно закрывала попытку после 5xx.
+	mustExec(t, "UPDATE payments SET status = 'canceled', checkout_request = NULL WHERE id = $1", paymentID)
+	postWebhook(c, ykNotification("payment.succeeded", remote), http.StatusOK)
+	postWebhook(c, ykNotification("payment.succeeded", remote), http.StatusOK)
+	if after := getBilling(c, shop.ID).Subscription.PeriodEnd; !after.Equal(before.AddDate(0, 0, 30)) {
+		t.Fatalf("verified paid renewal did not extend the subscription exactly once: %s -> %s", before, after)
+	}
+}
+
+func TestRenewalReconcilesExactRequestWithoutWebhook(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 1, "pm-ambiguous-replay")
+	before := getBilling(c, shop.ID).Subscription.PeriodEnd
+	paymentID, remote := startAmbiguousRenewal(c, shop.ID)
+	// Не пересобираем запрос с новым способом оплаты аккаунта.
+	mustExec(t, "UPDATE subscriptions SET payment_method_id = 'pm-rotated' WHERE shop_id = $1", shop.ID)
+	mustExec(t, "UPDATE payments SET created_at = now() - interval '1 hour' WHERE id = $1", paymentID)
+	if err := env.processor.HandleBillingReconcile(t.Context(), tasks.NewBillingReconcile()); err != nil {
+		t.Fatal(err)
+	}
+	var providerID, status string
+	var retained bool
+	if err := env.pool.QueryRow(t.Context(),
+		"SELECT provider_payment_id, status, checkout_request IS NOT NULL FROM payments WHERE id = $1", paymentID,
+	).Scan(&providerID, &status, &retained); err != nil || providerID != remote.ID || status != "succeeded" || retained {
+		t.Fatalf("replay did not settle the original charge and clear request data: %q %q retained=%t err=%v", providerID, status, retained, err)
+	}
+	if after := getBilling(c, shop.ID).Subscription.PeriodEnd; !after.Equal(before.AddDate(0, 0, 30)) {
+		t.Fatalf("subscription period after reconciliation: %s -> %s", before, after)
+	}
+}
+
+func TestRenewalDoesNotReplayAfterProviderKeyWindow(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 1, "pm-ambiguous-old")
+	paymentID, remote := startAmbiguousRenewal(c, shop.ID)
+	mustExec(t, "UPDATE payments SET created_at = now() - interval '24 hours 3 minutes' WHERE id = $1", paymentID)
+	if err := env.processor.HandleBillingReconcile(t.Context(), tasks.NewBillingReconcile()); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var bound bool
+	if err := env.pool.QueryRow(t.Context(),
+		"SELECT status, provider_payment_id IS NOT NULL FROM payments WHERE id = $1", paymentID,
+	).Scan(&status, &bound); err != nil || status != "pending" || bound {
+		t.Fatalf("old unknown renewal was replayed or discarded: status %q bound=%t err=%v", status, bound, err)
+	}
+	postWebhook(c, ykNotification("payment.succeeded", remote), http.StatusOK)
+}
+
+func TestReconciliationMakesProgressPastPendingPaymentBatch(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	waiting := createShop(c)
+	mustExec(t, `INSERT INTO payments (shop_id, plan, amount, provider_payment_id, created_at, updated_at)
+		SELECT $1, 'pro', 89000, 'waiting-batch-' || n, now() - interval '2 days', now() - interval '2 days'
+		FROM generate_series(1, 100) AS n`, waiting.ID)
+	defer mustExec(t, "DELETE FROM payments WHERE shop_id = $1", waiting.ID)
+	env.yk.mu.Lock()
+	for n := 1; n <= 100; n++ {
+		id := fmt.Sprintf("waiting-batch-%d", n)
+		env.yk.payments[id] = &billing.Payment{ID: id, Status: billing.StatusPending}
+	}
+	env.yk.mu.Unlock()
+
+	manual := createShop(c)
+	manualPayment := subscribe(c, manual.ID, "pro", "month")
+	env.yk.succeedByOurID(t, manualPayment)
+	mustExec(t, "UPDATE payments SET created_at = now() - interval '1 hour' WHERE id = $1", manualPayment)
+
+	renewed := paidShop(t, c, "pro", 1, "pm-review-limited-batch")
+	before := getBilling(c, renewed.ID).Subscription.PeriodEnd
+	paymentID, _ := startAmbiguousRenewal(c, renewed.ID)
+	mustExec(t, "UPDATE payments SET created_at = now() - interval '22 hours' WHERE id = $1", paymentID)
+
+	reconcile := func() {
+		t.Helper()
+		if err := env.processor.HandleBillingReconcile(t.Context(), tasks.NewBillingReconcile()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconcile()
+	if after := getBilling(c, renewed.ID).Subscription.PeriodEnd; !after.Equal(before.AddDate(0, 0, 30)) {
+		t.Errorf("renewal with a limited replay window was stuck behind pending checkouts: %s -> %s", before, after)
+	}
+	reconcile()
+	if plan := getBilling(c, manual.ID).Plan; plan != "pro" {
+		t.Fatalf("pending checkouts blocked a confirmed purchase across consecutive scans: %s", plan)
+	}
+}
+
+func TestCanceledRenewalDoesNotCreateFirstChargeDuringReconcile(t *testing.T) {
+	for _, path := range []string{"cancel", "subscribe", "subscribe-after-period-end"} {
+		t.Run(path, func(t *testing.T) {
+			c := newClient(t)
+			registerUser(c)
+			shop := paidShop(t, c, "pro", 1, "pm-review-cancel")
+			env.yk.mu.Lock()
+			env.yk.failNextCreate = true
+			env.yk.mu.Unlock()
+			if err := env.processor.HandleBillingRenew(t.Context(), tasks.NewBillingRenew()); err != nil {
+				t.Fatal(err)
+			}
+			var paymentID string
+			if err := env.pool.QueryRow(t.Context(),
+				"SELECT id FROM payments WHERE shop_id = $1 AND recurring AND status = 'pending' AND provider_payment_id IS NULL",
+				shop.ID).Scan(&paymentID); err != nil {
+				t.Fatal(err)
+			}
+			if path == "cancel" {
+				c.mustJSON("POST", "/api/v1/shops/"+shop.ID+"/billing/cancel", nil, http.StatusNoContent, nil)
+			} else {
+				if path == "subscribe-after-period-end" {
+					// Окно между концом периода и запуском lifecycle.
+					mustExec(t, "UPDATE subscriptions SET period_end = now() - interval '1 minute' WHERE shop_id = $1", shop.ID)
+				}
+				subscribe(c, shop.ID, "free", "month")
+			}
+			if getBilling(c, shop.ID).Subscription.AutoRenew {
+				t.Fatal("cancellation did not disable renewal")
+			}
+			mustExec(t, "UPDATE payments SET created_at = now() - interval '1 hour' WHERE id = $1", paymentID)
+			if err := env.processor.HandleBillingReconcile(t.Context(), tasks.NewBillingReconcile()); err != nil {
+				t.Fatal(err)
+			}
+			env.yk.mu.Lock()
+			providerID := env.yk.keys[paymentID]
+			env.yk.mu.Unlock()
+			if providerID != "" {
+				t.Fatalf("reconciliation created a charge after cancellation: %s", providerID)
+			}
+			sub := getBilling(c, shop.ID).Subscription
+			if sub.AutoRenew || sub.Status != "canceled" {
+				t.Fatalf("reconciliation changed canceled subscription: %+v", sub)
+			}
+		})
+	}
+}
+
+func TestLateRenewalCreditsPaidTimeWithoutOverridingCancellation(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 1, "pm-review-late-webhook")
+	_, remote := startAmbiguousRenewal(c, shop.ID)
+	c.mustJSON("POST", "/api/v1/shops/"+shop.ID+"/billing/cancel", nil, http.StatusNoContent, nil)
+	mustExec(t, "UPDATE subscriptions SET period_end = now() - interval '1 hour' WHERE shop_id = $1", shop.ID)
+	mustExec(t, "UPDATE shops SET paid_until = now() - interval '1 hour' WHERE id = $1", shop.ID)
+	if err := env.processor.HandleBillingLifecycle(t.Context(), tasks.NewBillingLifecycle()); err != nil {
+		t.Fatal(err)
+	}
+	if sub := getBilling(c, shop.ID).Subscription; sub.Status != "expired" || sub.AutoRenew {
+		t.Fatalf("subscription should be expired before the late webhook: %+v", sub)
+	}
+	postWebhook(c, ykNotification("payment.succeeded", remote), http.StatusOK)
+	b := getBilling(c, shop.ID)
+	if b.Plan != "pro" || time.Until(b.Subscription.PeriodEnd) < 29*24*time.Hour {
+		t.Fatalf("confirmed renewal did not credit paid time: %+v", b.Subscription)
+	}
+	if b.Subscription.Status != "canceled" || b.Subscription.AutoRenew {
+		t.Fatalf("late renewal should retain cancellation: %+v", b.Subscription)
+	}
+}
+
+func TestCancellationClearsUnsentRenewalReservation(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 1, "pm-review-unsent")
+	mustExec(t, `INSERT INTO payments (shop_id, plan, amount, recurring, checkout_request)
+		VALUES ($1, 'pro', 89000, true, convert_to('{}', 'UTF8'))`, shop.ID)
+	c.mustJSON("POST", "/api/v1/shops/"+shop.ID+"/billing/cancel", nil, http.StatusNoContent, nil)
+	var status string
+	if err := env.pool.QueryRow(t.Context(), "SELECT status FROM payments WHERE shop_id = $1 AND recurring",
+		shop.ID).Scan(&status); err != nil || status != "canceled" {
+		t.Fatalf("undispatched renewal still blocks the shop: status=%q err=%v", status, err)
+	}
+	payByOurID(c, subscribe(c, shop.ID, "pro", "year"))
+}
+
+func TestPendingCheckoutPreventsDeletionUntilSettled(t *testing.T) {
+	for _, kind := range []string{"shop", "account"} {
+		t.Run(kind, func(t *testing.T) {
+			c := newClient(t)
+			registerUser(c)
+			shop := createShop(c)
+			paymentID := subscribe(c, shop.ID, "pro", "month")
+			path := "/api/v1/shops/" + shop.ID
+			var request any
+			if kind == "account" {
+				path = "/api/v1/auth/me"
+				request = map[string]string{"password": "password123"}
+			}
+			status, body := c.do("DELETE", path, request)
+			if status != http.StatusConflict || !bytes.Contains(body, []byte(`"payment_pending"`)) {
+				t.Fatalf("deletion should wait for an open payment: %d %s", status, body)
+			}
+			payByOurID(c, paymentID)
+			if getBilling(c, shop.ID).Plan != "pro" {
+				t.Fatal("payment could not settle after the guarded deletion")
+			}
+			c.mustJSON("DELETE", path, request, http.StatusNoContent, nil)
+		})
+	}
+}
+
+func TestPendingAnnualCheckoutBlocksMonthlyRenewal(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 1, "pm-review-manual-first")
+	first := subscribe(c, shop.ID, "pro", "year")
+	if err := env.processor.HandleBillingRenew(t.Context(), tasks.NewBillingRenew()); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := env.pool.QueryRow(t.Context(), "SELECT count(*) FROM payments WHERE shop_id = $1 AND recurring",
+		shop.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("pending annual checkout allowed %d automatic charges: %v", count, err)
+	}
+	payByOurID(c, first)
+	if b := getBilling(c, shop.ID); b.Subscription.Period != "year" {
+		t.Fatalf("annual checkout did not activate: %+v", b.Subscription)
+	}
+}
+
+func TestCanceledAnnualCheckoutReleasesMonthlyRenewal(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 1, "pm-review-abandoned-annual")
+	annual := subscribe(c, shop.ID, "pro", "year")
+	env.yk.cancelByOurID(t, annual)
+	mustExec(t, "UPDATE payments SET created_at = now() - interval '1 hour' WHERE id = $1", annual)
+	if err := env.processor.HandleBillingReconcile(t.Context(), tasks.NewBillingReconcile()); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.processor.HandleBillingRenew(t.Context(), tasks.NewBillingRenew()); err != nil {
+		t.Fatal(err)
+	}
+	var providerID string
+	if err := env.pool.QueryRow(t.Context(), "SELECT provider_payment_id FROM payments WHERE shop_id = $1 AND recurring",
+		shop.ID).Scan(&providerID); err != nil {
+		t.Fatalf("canceled annual checkout blocked monthly renewal: %v", err)
+	}
+	postWebhook(c, ykNotification("payment.succeeded", env.yk.get(t, providerID)), http.StatusOK)
+	if b := getBilling(c, shop.ID); b.Subscription.Period != "month" {
+		t.Fatalf("monthly renewal did not activate: %+v", b.Subscription)
+	}
+}
+
+func TestPendingMonthlyRenewalBlocksAnnualCheckout(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := paidShop(t, c, "pro", 1, "pm-review-renewal-first")
+	_, remote := startAmbiguousRenewal(c, shop.ID)
+	status, body := c.do("POST", "/api/v1/shops/"+shop.ID+"/billing/subscribe",
+		map[string]string{"plan": "pro", "period": "year"})
+	if status != http.StatusConflict || !bytes.Contains(body, []byte(`"payment_pending"`)) {
+		t.Fatalf("pending renewal should block overlapping annual capture: %d %s", status, body)
+	}
+	postWebhook(c, ykNotification("payment.succeeded", remote), http.StatusOK)
+	quote := getQuote(c, shop.ID, "pro", "year")
+	if quote.Days < 30 {
+		t.Fatalf("annual quote must include the paid month: %+v", quote)
+	}
+	annual := subscribe(c, shop.ID, "pro", "year")
+	if amount := ykAmount(t, annual); amount != billing.FormatKopecks(quote.AmountRub*100) {
+		t.Fatalf("annual checkout ignored renewed monthly value: %s, quote %+v", amount, quote)
+	}
+	payByOurID(c, annual)
+}
+
+func TestLegacyOverlappingPaymentsPreservePurchasedTime(t *testing.T) {
+	for _, first := range []string{"monthly", "annual"} {
+		t.Run(first, func(t *testing.T) {
+			c := newClient(t)
+			registerUser(c)
+			shop := paidShop(t, c, "pro", 1, "pm-review-overlapping-legacy")
+			annual := subscribe(c, shop.ID, "pro", "year")
+			// Before the shared checkout guard a provider could hold both
+			// payments in flight for the same shop.
+			mustExec(t, "UPDATE payments SET status = 'canceled' WHERE id = $1", annual)
+			if err := env.processor.HandleBillingRenew(t.Context(), tasks.NewBillingRenew()); err != nil {
+				t.Fatal(err)
+			}
+			mustExec(t, "UPDATE payments SET status = 'pending' WHERE id = $1", annual)
+			var providerID string
+			if err := env.pool.QueryRow(t.Context(), "SELECT provider_payment_id FROM payments WHERE shop_id = $1 AND recurring",
+				shop.ID).Scan(&providerID); err != nil {
+				t.Fatal(err)
+			}
+			sendMonthly := func() {
+				postWebhook(c, ykNotification("payment.succeeded", env.yk.get(t, providerID)), http.StatusOK)
+			}
+			if first == "monthly" {
+				sendMonthly()
+				payByOurID(c, annual)
+			} else {
+				payByOurID(c, annual)
+				sendMonthly()
+			}
+			sub := getBilling(c, shop.ID).Subscription
+			if sub.Period != "year" || time.Until(sub.PeriodEnd) < 394*24*time.Hour {
+				t.Fatalf("expected annual plan with both periods credited: %+v", sub)
+			}
+		})
+	}
 }

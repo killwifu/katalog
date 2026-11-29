@@ -64,6 +64,7 @@ export function MassUpload({
   // На сколько папки превышают тариф — ошибка до загрузки (макет 10 · «Массовая · Лимит фото»).
   const [overLimit, setOverLimit] = useState('')
   const [phase, setPhase] = useState<Phase>('pick')
+  const [uploadedCount, setUploadedCount] = useState(0)
   const [confirm, setConfirm] = useState<'no' | 'clear' | 'close'>('no')
   const [error, setError] = useState('')
   const abort = useRef<AbortController | null>(null)
@@ -171,6 +172,7 @@ export function MassUpload({
       const controller = new AbortController()
       abort.current = controller
       setPhase('uploading')
+      setUploadedCount(sentPhotos)
       setError('')
       onLock(true)
 
@@ -210,6 +212,7 @@ export function MassUpload({
             const sum = Object.values(part).reduce((a, b) => a + b, 0) + folder.sent.size * 100
             patch(folder.id, { percent: Math.round(sum / folder.files.length) })
           },
+          onUploaded: () => setUploadedCount((count) => count + 1),
           onConfirmed: refresh,
         })
         const sent = new Set(folder.sent)
@@ -273,7 +276,9 @@ export function MassUpload({
   if (error) footText = error
   else if (phase === 'paused' && errCount > 0)
     footText = `${doneFolders} из ${usable.length} ${plural(usable.length, 'папки', 'папок', 'папок')} ${plural(doneFolders, 'загружена', 'загружены', 'загружены')} · ${errCount === 1 ? 'в одной ошибка' : `ошибки в ${errCount}`}`
-  else if (phase === 'uploading' || phase === 'paused')
+  else if (phase === 'uploading')
+    footText = uploadedCount < photos ? `Передано ${uploadedCount} из ${photos} фото` : 'Подтверждаем загрузку фото…'
+  else if (phase === 'paused')
     footText = `Загружено ${doneFolders} из ${usable.length} ${plural(usable.length, 'папки', 'папок', 'папок')} · ${sentPhotos} из ${photos} фото`
   else if (phase === 'review' || phase === 'saving') footText = 'Всё загружено · названия можно поправить'
   else if (usable.length === 0) footText = 'Альбомы создадутся со статусом «Опубликован»'

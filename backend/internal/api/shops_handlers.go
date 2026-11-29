@@ -367,6 +367,8 @@ func (a *API) handleUpdateShop(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		updated, ok = a.changeShopSlug(w, r, updated, *req.Slug)
 		if !ok {
+			// Остальные поля уже сохранены по действующему адресу.
+			a.Revalidate.Shop(updated.Slug)
 			return
 		}
 	}
@@ -428,8 +430,20 @@ func (a *API) changeShopSlug(w http.ResponseWriter, r *http.Request, shop db.Sho
 }
 
 func (a *API) handleDeleteShop(w http.ResponseWriter, r *http.Request) {
-	n, err := a.Q.DeleteShop(r.Context(), db.DeleteShopParams{
-		ID:      shopFromCtx(r).ID,
+	ctx := r.Context()
+	shop := shopFromCtx(r)
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		a.internalError(w, "begin shop deletion", err)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := a.Q.WithTx(tx)
+	if !a.checkShopDeletion(w, r, q, shop.ID) {
+		return
+	}
+	n, err := q.DeleteShop(ctx, db.DeleteShopParams{
+		ID:      shop.ID,
 		OwnerID: userID(r),
 	})
 	if err != nil {
@@ -440,8 +454,12 @@ func (a *API) handleDeleteShop(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "not_found", "shop not found")
 		return
 	}
-	a.purgeStorage(r, shopFromCtx(r).ID, nil)
-	a.Revalidate.Shop(shopFromCtx(r).Slug)
+	if err := tx.Commit(ctx); err != nil {
+		a.internalError(w, "commit shop deletion", err)
+		return
+	}
+	a.purgeStorage(r, shop.ID, nil)
+	a.Revalidate.Shop(shop.Slug)
 	w.WriteHeader(http.StatusNoContent)
 }
 

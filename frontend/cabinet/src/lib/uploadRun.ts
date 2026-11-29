@@ -50,6 +50,7 @@ type RunOptions = {
   files: RunFile[]
   signal: AbortSignal
   onProgress: (key: string, percent: number) => void
+  onUploaded?: () => void
   onConfirmed: () => void
 }
 
@@ -59,7 +60,7 @@ const pendingConfirm = new WeakMap<Blob, Map<string, string>>()
 // uploadToAlbum грузит пачку в один альбом тем же конструктором, что и
 // страница альбома: presign, ограничения и подтверждение обязаны совпадать.
 // Остановка через signal отменяет передачу, но ждёт подтверждения доехавших файлов.
-export function uploadToAlbum({ shopId, albumId, files, signal, onProgress, onConfirmed }: RunOptions): Promise<RunResult> {
+export function uploadToAlbum({ shopId, albumId, files, signal, onProgress, onUploaded, onConfirmed }: RunOptions): Promise<RunResult> {
   return new Promise((resolve) => {
     const ok: string[] = []
     const uploaded = new Map<string, string>()
@@ -74,6 +75,11 @@ export function uploadToAlbum({ shopId, albumId, files, signal, onProgress, onCo
         left--
         bump(-1)
       }
+    }
+    const markUploaded = (key: string, photoId: string) => {
+      if (uploaded.has(key)) return
+      uploaded.set(key, photoId)
+      onUploaded?.()
     }
 
     const { uppy, confirmUploaded } = createPhotoUppy({ shopId, albumId })
@@ -121,7 +127,7 @@ export function uploadToAlbum({ shopId, albumId, files, signal, onProgress, onCo
       try {
         const photoId = pendingConfirm.get(file)?.get(destination)
         if (photoId) {
-          uploaded.set(key, photoId)
+          markUploaded(key, photoId)
           settle()
           onProgress(key, 100)
           continue
@@ -145,10 +151,10 @@ export function uploadToAlbum({ shopId, albumId, files, signal, onProgress, onCo
       if (!key) return
       const photoId = file.meta.photoId
       if (typeof photoId === 'string') {
-        uploaded.set(key, photoId)
         const targets = pendingConfirm.get(file.data) ?? new Map<string, string>()
         targets.set(destination, photoId)
         pendingConfirm.set(file.data, targets)
+        markUploaded(key, photoId)
       }
       settle()
       onProgress(key, 100)

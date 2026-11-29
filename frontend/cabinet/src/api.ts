@@ -38,6 +38,7 @@ export const API_ERRORS: Record<string, string> = {
   resume_unavailable: 'Автопродление не включить: нет сохранённой карты — оплатите тариф заново',
   not_found: 'Не найдено',
   billing_unavailable: 'Оплата тарифов пока недоступна — платёжный провайдер не подключён',
+  payment_pending: 'У вас есть незавершённая оплата. Завершите её или дождитесь отмены и попробуйте снова.',
   payment_provider_error: 'Платёжный сервис не ответил. Попробуйте через несколько минут',
   invalid_caption: 'Подпись слишком длинная — не больше 2000 символов',
   invalid_settings: 'Проверьте настройки: какое-то значение вне допустимого',
@@ -79,10 +80,11 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, cache?: RequestCache): Promise<T> {
   const res = await fetch(API + path, {
     method,
     credentials: 'include',
+    cache,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
@@ -448,7 +450,7 @@ export const api = {
     ),
   deleteLogo: (shopId: string) => request<void>('DELETE', `/shops/${shopId}/logo`),
 
-  listShops: () => request<Shop[]>('GET', '/shops'),
+  listShops: () => request<Shop[]>('GET', '/shops', undefined, 'no-store'),
   createShop: (slug: string, name: string) => request<Shop>('POST', '/shops', { slug, name }),
   getShop: (shopId: string) => request<Shop>('GET', `/shops/${shopId}`),
   updateShop: (shopId: string, patch: { name?: string; description?: string; slug?: string }) =>

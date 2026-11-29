@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hibiken/asynq"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"katalog/backend/internal/billing"
 	"katalog/backend/internal/db"
@@ -33,46 +34,56 @@ const (
 // незакрытый платёж его блокирует. Магазин тихо уезжает в grace, а потом
 // скрывается, хотя карта продавца рабочая.
 //
-// Задача спрашивает у ЮKassa настоящий статус и, если он финальный,
-// переотправляет на наш же вебхук то уведомление, которое не дошло.
-// Так расчёт остаётся ровно в одном месте: дублировать в воркере логику,
-// которая двигает деньги и подписку, нельзя — разъедется.
+// Задача спрашивает у ЮKassa статус платежа и доставляет финальное
+// состояние через тот же вебхук. Если ответ об автосписании потерялся
+// до привязки id, в пределах срока идемпотентности можно повторить запрос
+// с тем же ключом и телом.
 func (p *Processor) HandleBillingReconcile(ctx context.Context, _ *asynq.Task) error {
 	if !p.Billing.Enabled() {
 		return nil
 	}
-	stuck, err := p.Q.ListStuckPayments(ctx, stuckPaymentMinutes)
+	stuck, err := p.Q.ListStuckPayments(ctx, db.ListStuckPaymentsParams{
+		OlderThanMinutes: stuckPaymentMinutes,
+		RecurringRetryAfter: pgtype.Timestamptz{
+			Time: time.Now().Add(-billing.PaymentRetryWindow), Valid: true,
+		},
+		ManualOrphanBefore: pgtype.Timestamptz{
+			Time: time.Now().Add(-billing.ManualCheckoutAbandonAge), Valid: true,
+		},
+	})
 	if err != nil {
 		return fmt.Errorf("list stuck payments: %w", err)
 	}
 	var checked, settled, closed int
 	for _, pay := range stuck {
 		log := p.Log.With("payment_id", pay.ID, "shop_id", pay.ShopID)
+		if err := p.Q.MarkPaymentReconcileChecked(ctx, pay.ID); err != nil {
+			log.Error("reconcile: mark attempt failed", "error", err)
+		}
 
-		if pay.ProviderPaymentID == nil {
+		if pay.ProviderPaymentID == nil && (!pay.Recurring || len(pay.CheckoutRequest) == 0) {
 			if time.Since(pay.CreatedAt.Time) < orphanPaymentHours*time.Hour {
 				continue
 			}
-			// Платежа в ЮKassa не существует: закрываем, чтобы не блокировал
-			// продление. Списаться по нему уже ничего не может.
-			if err := p.Q.SetPaymentStatus(ctx, db.SetPaymentStatusParams{
-				ID: pay.ID, Status: db.PaymentStatusCanceled,
-			}); err != nil {
+			n, err := p.Q.CancelUnboundPayment(ctx, pay.ID)
+			if err != nil {
 				log.Error("reconcile: cancel orphan payment failed", "error", err)
 				continue
 			}
-			closed++
-			log.Warn("reconcile: payment without provider id closed")
+			if n > 0 {
+				closed++
+				log.Warn("reconcile: payment without provider id closed")
+			}
 			continue
 		}
 
 		checked++
-		remote, err := p.Billing.GetPayment(ctx, *pay.ProviderPaymentID)
+		remote, err := p.reconcileRemotePayment(ctx, pay)
 		if err != nil {
-			// Провайдер недоступен — не наше дело решать за него. Следующий
-			// запуск попробует снова, платёж никуда не денется.
-			log.Error("reconcile: get payment failed",
-				"provider_payment_id", *pay.ProviderPaymentID, "error", err)
+			log.Error("reconcile: recover payment failed", "error", err)
+			continue
+		}
+		if remote.ID == "" {
 			continue
 		}
 		if remote.Status != billing.StatusSucceeded && remote.Status != billing.StatusCanceled {
@@ -89,6 +100,13 @@ func (p *Processor) HandleBillingReconcile(ctx context.Context, _ *asynq.Task) e
 	p.Log.Info("billing reconcile done",
 		"stuck", len(stuck), "checked", checked, "settled", settled, "closed", closed)
 	return nil
+}
+
+func (p *Processor) reconcileRemotePayment(ctx context.Context, pay db.ListStuckPaymentsRow) (billing.Payment, error) {
+	if pay.ProviderPaymentID != nil {
+		return p.Billing.GetPayment(ctx, *pay.ProviderPaymentID)
+	}
+	return p.sendRenewal(ctx, pay.ShopID, pay.ID)
 }
 
 // redeliverNotification повторяет доставку уведомления на наш вебхук.

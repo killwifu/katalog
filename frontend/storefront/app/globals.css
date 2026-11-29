@@ -535,6 +535,7 @@ html:not([data-auth='in']) .auth-in { display: none !important; }
 }
 
 .legal a { color: var(--brand); }
+.legal p a { text-decoration: underline; }
 .legal ul { padding-left: 20px; margin: 0 0 14px; }
 .legal li { margin-bottom: 8px; }
 .legal article li { color: var(--text-2); font-size: var(--fs-sm); }
@@ -911,6 +912,8 @@ body:has(.shopbar) {
   font-size: 14px;
   color: var(--text);
 }
+
+.catdd__panel a > span:first-child { overflow-wrap: anywhere; }
 
 .catdd__n { color: var(--text-3); font-size: 13px; }
 

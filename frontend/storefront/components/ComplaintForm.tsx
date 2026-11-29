@@ -16,6 +16,11 @@ const ERRORS: Record<string, string> = {
 export function ComplaintForm() {
   const [state, setState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle')
   const [error, setError] = useState('')
+  const success = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (state === 'done') success.current?.focus()
+  }, [state])
+
   // Пришли по ссылке «Пожаловаться» со страницы витрины — адрес уже известен.
   const urlInput = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -63,7 +68,7 @@ export function ComplaintForm() {
 
   if (state === 'done') {
     return (
-      <p className="form-success">
+      <p className="form-success" ref={success} tabIndex={-1}>
         Жалоба отправлена. Мы рассмотрим обращение и свяжемся с вами по email.
       </p>
     )
@@ -97,7 +102,7 @@ export function ComplaintForm() {
       <button type="submit" className="btn btn--primary" disabled={state === 'sending'}>
         {state === 'sending' ? 'Отправка…' : 'Отправить жалобу'}
       </button>
-      {state === 'error' && <p className="form-error">{error}</p>}
+      {state === 'error' && <p className="form-error" role="alert">{error}</p>}
     </form>
   )
 }

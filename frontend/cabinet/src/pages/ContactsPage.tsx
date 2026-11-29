@@ -50,7 +50,7 @@ function checkAvito(v: string): string {
 const CHANNELS: { key: Key; label: string; placeholder: string; hint: string; check: (v: string) => string }[] = [
   { key: 'telegram', label: 'Telegram', placeholder: 'Например, @seoulwear', hint: 'Можно ник, @ник или ссылку t.me/ник', check: checkTelegram },
   { key: 'whatsapp', label: 'WhatsApp', placeholder: 'Например, 79991234567', hint: 'Только цифры, без плюса и пробелов', check: checkWhatsApp },
-  { key: 'vk', label: 'VK', placeholder: 'Например, vk.com/seoulwear', hint: 'Предзаполнить текст сообщения VK не позволяет', check: (v) => checkHandle('vk', v) },
+  { key: 'vk', label: 'VK', placeholder: 'Например, https://vk.com/seoulwear', hint: 'Предзаполнить текст сообщения VK не позволяет', check: (v) => checkHandle('vk', v) },
   { key: 'max', label: 'MAX', placeholder: 'Ник или ссылка на профиль', hint: '', check: (v) => checkHandle('max', v) },
   { key: 'avito', label: 'Авито', placeholder: 'Ссылка на профиль или магазин', hint: 'Только ссылка, например avito.ru/brands/ваш-магазин', check: checkAvito },
 ]
@@ -84,31 +84,33 @@ export function ContactsPage() {
   const nameParts = name.trim().split(/\s+/u)
   const nameIsValid = nameParts.length >= 2 && nameParts.slice(0, 2).every((part) => /\p{L}/u.test(part))
   const canPublish = Boolean(version && me.data?.email_verified && accepted && nameIsValid && shown.length && !hasErrors)
-  const clearContacts = draft !== null && filled.length === 0 && fullName === null
+  const clearContacts = draft !== null && filled.length === 0
   const revoke = Boolean(publication?.published && (consent === false || clearContacts))
   const publish = canPublish && (detailsChanged || consent === true)
   const dirty = detailsChanged || message !== null || consent !== null
   const messageOnly = !detailsChanged && consent === null && message !== null
-  const canSave = !hasErrors && (publish || revoke || clearContacts || messageOnly)
+  const canSave = revoke || (!hasErrors && (publish || clearContacts || messageOnly))
   const publicationAction = !revoke && !clearContacts && !messageOnly && (!publication?.published || detailsChanged || publish)
 
   const save = useMutation({
     mutationFn: () => api.updateContacts(shop.id, {
-      ...(draft !== null || publish ? {
+      ...(clearContacts || publish ? {
         contacts: Object.fromEntries(shown.map((channel) => [channel.key, value(channel.key)])),
       } : {}),
-      ...(message !== null ? { settings: { ...settings, msg_template: message.trim() } } : {}),
+      ...(message !== null ? { settings: { msg_template: message.trim() } } : {}),
       contact_publication: publish
         ? { accepted: true, full_name: name.trim(), document_version: version, shop_url: publication?.shop_url ?? '' }
         : revoke ? { accepted: false } : undefined,
     }),
     onSuccess: (updated) => {
       queryClient.setQueryData(['shop', shop.id], updated)
-      setDraft(null)
       setMessage(null)
-      setFullName(null)
       setConsent(null)
-      setTouched({})
+      if (!revoke || clearContacts) {
+        setDraft(null)
+        setFullName(null)
+        setTouched({})
+      }
       setToast(true)
       void queryClient.invalidateQueries({ queryKey: ['shops'] })
     },
@@ -134,7 +136,7 @@ export function ContactsPage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (hasErrors) {
+    if (hasErrors && !revoke) {
       setTouched(Object.fromEntries(CHANNELS.map((c) => [c.key, true])))
       return
     }
@@ -164,7 +166,7 @@ export function ContactsPage() {
       </div>
 
       <div className="ocs__cols">
-        <div className="ocs__form">
+        <fieldset className="ocs__form min-w-0" disabled={save.isPending} aria-label="Каналы связи и согласие">
           {CHANNELS.map((c) => {
             const err = touched[c.key] ? errors[c.key] : ''
             return (
@@ -258,7 +260,7 @@ export function ContactsPage() {
               </p>
             )}
           </div>
-        </div>
+        </fieldset>
 
         <div className="ocs__card ocs__preview">
           <h2>Как увидит покупатель</h2>

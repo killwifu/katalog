@@ -80,19 +80,38 @@ async function harness(confirm, stopAfter = Infinity) {
   const mod = await load(resolve(root, 'src/lib/uploadRun.ts'))
   await mod.evaluate()
   const inflight = cache.get(resolve(root, 'src/lib/inflight.ts')).namespace
-  function run(count, controller = new AbortController(), onConfirmed = () => {}) {
+  function run(count, controller = new AbortController(), onConfirmed = () => {}, onUploaded = () => {}) {
     let refreshed = 0
     const files = Array.isArray(count) ? count : Array.from({ length: count }, (_, i) => ({ key: `k${i + 1}`, file: new File(['photo'], `${i}.jpg`, { type: 'image/jpeg' }) }))
     const promise = mod.namespace.uploadToAlbum({
       shopId: 'shop', albumId: 'album',
       files,
-      signal: controller.signal, onProgress: () => {}, onConfirmed: () => { refreshed++; return onConfirmed() },
+      signal: controller.signal, onProgress: () => {}, onUploaded, onConfirmed: () => { refreshed++; return onConfirmed() },
     })
     return { promise, files, refreshed: () => refreshed }
   }
   return { run, batches, deleted, sent, inflight, formatMB: mod.namespace.formatMB, photos: () => next }
 }
 const processing = (ids) => ({ results: ids.map((photo_id) => ({ photo_id, status: 'processing' })) })
+
+test('reports each successful transfer before the album confirmation returns', async () => {
+  const confirming = deferred()
+  const gate = deferred()
+  const h = await harness(async (ids) => {
+    confirming.resolve()
+    await gate.promise
+    return processing(ids)
+  })
+  let uploaded = 0
+  const { promise } = h.run(2, new AbortController(), () => {}, () => { uploaded++ })
+  await confirming.promise
+  const reportedWhileConfirming = uploaded
+  gate.resolve()
+  const result = await promise
+  assert.equal(reportedWhileConfirming, 2)
+  assert.equal(uploaded, 2)
+  assert.equal(result.ok.length, 2)
+})
 
 test('does not finish or release unload protection before confirm completes', async () => {
   const gate = deferred()
@@ -223,7 +242,9 @@ test('retry after an uncertain confirm reuses the uploaded photo ID without anot
   const first = h.run(1)
   const failed = await first.promise
   assert.equal(failed.failed.length, 1)
-  const retried = await h.run(first.files).promise
+  let uploaded = 0
+  const retried = await h.run(first.files, new AbortController(), () => {}, () => { uploaded++ }).promise
+  assert.equal(uploaded, 1, 'retry did not report the already transferred file')
   assert.deepEqual([...retried.ok], ['k1'])
   assert.equal(h.photos(), 1, 'retry created a duplicate photo instead of retrying confirm')
   assert.deepEqual(h.batches.flat(), ['1', '1'])

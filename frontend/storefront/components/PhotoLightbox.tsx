@@ -73,16 +73,19 @@ export function PhotoLightbox({
       if (e.key === 'ArrowLeft') prev()
       if (e.key === 'ArrowRight') next()
       if (e.key !== 'Tab' || !body.current) return
-      const items = body.current.querySelectorAll<HTMLElement>('a[href], button')
+      // Кнопка связи в шапке или внизу скрыта в зависимости от ширины экрана.
+      const items = [...body.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')]
+        .filter((item) => item.getClientRects().length > 0)
       if (items.length === 0) return
-      const firstEl = items[0]
+      const first = items[0]
       const last = items[items.length - 1]
-      if (e.shiftKey && document.activeElement === firstEl) {
+      const active = document.activeElement
+      if (e.shiftKey && (active === first || !body.current.contains(active))) {
         e.preventDefault()
         last.focus()
-      } else if (!e.shiftKey && document.activeElement === last) {
+      } else if (!e.shiftKey && (active === last || !body.current.contains(active))) {
         e.preventDefault()
-        firstEl.focus()
+        first.focus()
       }
     }
     document.addEventListener('keydown', onKey)

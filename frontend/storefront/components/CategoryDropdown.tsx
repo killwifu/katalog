@@ -30,13 +30,14 @@ export function CategoryDropdown({
   const open = Boolean(opening)
   const [expanded, setExpanded] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       // Фокус — обратно на «Категории», иначе он пропадает вместе со списком.
-      if (root.current?.contains(document.activeElement)) root.current.querySelector<HTMLElement>('.catdd__btn')?.focus()
+      if (root.current?.contains(document.activeElement)) trigger.current?.focus()
       setOpening(undefined)
     }
     const onDown = (e: PointerEvent) => {
@@ -61,6 +62,9 @@ export function CategoryDropdown({
     <div
       ref={root}
       className={`catdd${open ? ' is-open' : ''}`}
+      onBlur={(e) => {
+        if (open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpening(undefined)
+      }}
       onMouseEnter={() => {
         if (!open && hoverable()) {
           setExpanded(null)
@@ -70,6 +74,7 @@ export function CategoryDropdown({
       onMouseLeave={() => opening === 'hover' && setOpening(undefined)}
     >
       <button
+        ref={trigger}
         type="button"
         className="shop-tab catdd__btn"
         aria-expanded={open}
@@ -86,7 +91,14 @@ export function CategoryDropdown({
           <div className="catdd__panel" role="group" aria-label="Категории">
             <div className="catdd__head">
               <strong>Категории</strong>
-              <button type="button" onClick={() => setOpening(undefined)} aria-label="Закрыть">
+              <button
+                type="button"
+                onClick={() => {
+                  trigger.current?.focus()
+                  setOpening(undefined)
+                }}
+                aria-label="Закрыть"
+              >
                 <X size={20} strokeWidth={1.6} aria-hidden="true" />
               </button>
             </div>

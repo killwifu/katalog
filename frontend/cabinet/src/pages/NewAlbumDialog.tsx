@@ -93,6 +93,7 @@ export function NewAlbumDialog({
   const [wm, setWm] = useState(shopWm)
   const [submitted, setSubmitted] = useState(false)
   const [percent, setPercent] = useState<Record<string, number>>({})
+  const [uploadedCount, setUploadedCount] = useState(0)
   const [done, setDone] = useState<Set<string>>(new Set())
   const [failed, setFailed] = useState<Record<string, string>>({})
   const [confirm, setConfirm] = useState<'no' | 'clear' | 'close'>('no')
@@ -197,12 +198,14 @@ export function NewAlbumDialog({
     abort.current = controller
     setBusy('photos')
     setFailed({})
+    setUploadedCount(0)
     const result = await uploadToAlbum({
       shopId,
       albumId: target.id,
       files: left,
       signal: controller.signal,
       onProgress: (key, p) => setPercent((prev) => ({ ...prev, [key]: p })),
+      onUploaded: () => setUploadedCount((count) => count + 1),
       onConfirmed: refresh,
     })
     const nowDone = new Set(done)
@@ -307,8 +310,10 @@ export function NewAlbumDialog({
   else primary = 'Создать альбом'
 
   let footText: string
-  if (busy === 'photos') footText = `Дождитесь загрузки фото: осталось ${Math.max(0, valid.length - done.size)}`
-  else if (album && left.length > 0)
+  if (busy === 'photos') {
+    const remaining = left.length - uploadedCount
+    footText = remaining > 0 ? `Дождитесь загрузки фото: осталось ${remaining}` : 'Подтверждаем загрузку фото…'
+  } else if (album && left.length > 0)
     footText = `Альбом создан · загружено ${done.size} из ${valid.length}${failedCount > 0 ? ` · ${failedCount} не ${plural(failedCount, 'загрузилось', 'загрузились', 'загрузились')}` : ''}`
   else if (items.length > 0)
     footText = `${valid.length} фото${rejected > 0 ? ` · ${rejected} не ${plural(rejected, 'загрузилось', 'загрузились', 'загрузились')}` : ''}`

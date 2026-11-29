@@ -134,7 +134,7 @@ export function SettingsPage() {
 
   const save = useMutation({
     mutationFn: async () => {
-      if (settings !== null) await api.updateSettings(shop.id, settingsValue)
+      if (settings !== null) await api.updateSettings(shop.id, { watermark: wm })
       if (name !== null || description !== null || slug !== null) {
         await api.updateShop(shop.id, {
           ...(name !== null ? { name: nameValue.trim() } : {}),
@@ -154,6 +154,7 @@ export function SettingsPage() {
       setEmailPassword('')
       setPhone(null)
       setSlugConfirmed(false)
+      setSlugServerError('')
       setError('')
       setToast(emailChanged ? 'Изменения сохранены. Письмо для подтверждения почты отправлено' : 'Изменения сохранены')
       void queryClient.invalidateQueries({ queryKey: ['shop', shop.id] })
@@ -163,10 +164,22 @@ export function SettingsPage() {
     onError: (e: Error) => {
       if (e instanceof ApiError && /^(slug_|invalid_slug)/.test(e.code)) {
         setSlugServerError(errorText(e))
-        setError('')
+        setSlugConfirmed(false)
+        if (e.code === 'slug_change_too_soon') setSlug(null)
+        const storefrontSaved = name !== null || description !== null || settings !== null
+        if (storefrontSaved) {
+          setName(null)
+          setDescription(null)
+          setSettings(null)
+        }
+        setError([
+          storefrontSaved && 'Остальные изменения витрины сохранены.',
+          (phone !== null || emailChanged) && 'Личные данные ещё не сохранены.',
+        ].filter(Boolean).join(' '))
       } else setError(errorText(e))
       // Что успело сохраниться — подтянем, чтобы форма не врала.
       void queryClient.invalidateQueries({ queryKey: ['shop', shop.id] })
+      void queryClient.invalidateQueries({ queryKey: ['shops'] })
       void queryClient.invalidateQueries({ queryKey: ['me'] })
     },
   })
@@ -286,13 +299,12 @@ export function SettingsPage() {
             </label>
             <div className="ocs__field">
               <span id="wm-color">Цвет</span>
-              <div className="ocs__swatches" role="radiogroup" aria-labelledby="wm-color">
+              <div className="ocs__swatches" role="group" aria-labelledby="wm-color">
                 {WM_COLORS.map((c) => (
                   <button
                     key={c.hex}
                     type="button"
-                    role="radio"
-                    aria-checked={wmColor === c.hex}
+                    aria-pressed={wmColor === c.hex}
                     aria-label={c.name}
                     className="ocs__swatch"
                     style={{ background: c.hex }}
@@ -302,7 +314,7 @@ export function SettingsPage() {
                 {/* «Свой» — системная палитра браузера. */}
                 <label
                   className="ocs__swatch ocs__swatch--own"
-                  aria-checked={!preset}
+                  data-selected={!preset}
                   style={preset ? undefined : { background: wmColor }}
                   title="Свой цвет"
                 >

@@ -1,7 +1,7 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import s from './landing.module.css'
 
 // Шапка публичных страниц (макет 01, меню — 06). Активный пункт — по пути,
@@ -20,15 +20,26 @@ const NAV = [
 export function SiteHeader() {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
 
-  // Меню поверх страницы: под ним страница не прокручивается, Esc закрывает.
+  // При переходе к десктопной шапке закрываем мобильное меню и снимаем блокировку прокрутки.
   useEffect(() => {
     if (!open) return
+    const desktop = window.matchMedia('(min-width: 860px)')
+    const closeOnDesktop = () => { if (desktop.matches) setOpen(false) }
+    const previousOverflow = document.documentElement.style.overflow
     document.documentElement.style.overflow = 'hidden'
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      trigger.current?.focus()
+      setOpen(false)
+    }
+    closeOnDesktop()
+    desktop.addEventListener('change', closeOnDesktop)
     window.addEventListener('keydown', onKey)
     return () => {
-      document.documentElement.style.overflow = ''
+      document.documentElement.style.overflow = previousOverflow
+      desktop.removeEventListener('change', closeOnDesktop)
       window.removeEventListener('keydown', onKey)
     }
   }, [open])
@@ -40,7 +51,12 @@ export function SiteHeader() {
   ))
 
   return (
-    <header className={s.head}>
+    <header
+      className={s.head}
+      onBlur={(e) => {
+        if (open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+      }}
+    >
       <div className={`${s.in} ${s.headIn}`}>
         <a className={s.logo} href="/">
           вуад
@@ -60,6 +76,7 @@ export function SiteHeader() {
         </div>
 
         <button
+          ref={trigger}
           type="button"
           className={s.burger}
           aria-label={open ? 'Закрыть меню' : 'Меню'}

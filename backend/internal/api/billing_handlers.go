@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -133,8 +132,16 @@ func (a *API) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 		BillingState: string(shop.BillingState),
 		Limits:       a.toPlanInfo(string(shop.Plan)),
 		Plans:        make([]planInfo, 0, len(billingPlanIDs)),
-		// После платного тарифа пробный не предлагается (заметка макета 18).
-		TrialAvailable: shop.Plan == db.ShopPlanFree && !shop.TrialEndsAt.Valid && sub == nil,
+	}
+	// Пробный тариф не предлагается после оплаты этой витрины или
+	// использования пробного периода на аккаунте.
+	if shop.Plan == db.ShopPlanFree && !shop.TrialEndsAt.Valid && sub == nil {
+		used, err := a.Q.HasUsedTrial(r.Context(), shop.OwnerID)
+		if err != nil {
+			a.internalError(w, "load account trial usage", err)
+			return
+		}
+		resp.TrialAvailable = !used
 	}
 	if shop.PaidUntil.Valid {
 		resp.PaidUntil = &shop.PaidUntil.Time
@@ -181,11 +188,11 @@ type planQuote struct {
 	// (без оплаты); current — это и есть текущий тариф.
 	Action string `json:"action"`
 	// Kind — вид платежа для pay: period / upgrade / switch.
-	Kind          string    `json:"kind,omitempty"`
-	Plan          string    `json:"plan"`
-	Period        string    `json:"period"`
-	AmountKopecks int64     `json:"-"`
-	AmountRub     int64     `json:"amount_rub"`
+	Kind          string `json:"kind,omitempty"`
+	Plan          string `json:"plan"`
+	Period        string `json:"period"`
+	AmountKopecks int64  `json:"-"`
+	AmountRub     int64  `json:"amount_rub"`
 	// Days — за сколько оставшихся дней доплата (upgrade) или зачёт (switch).
 	Days int `json:"days"`
 	// PeriodEnd — до какого числа будет оплачен тариф (pay) или когда
@@ -345,20 +352,19 @@ func (a *API) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusConflict, "plan_is_current", "this plan is already active")
 		return
 	case "schedule":
-		if sub != nil && paidPeriodActive(shop, sub, time.Now()) {
-			if req.Plan == "free" {
-				_, err = a.Q.CancelSubscription(r.Context(), shop.ID)
-			} else {
-				_, err = a.Q.ScheduleSubscriptionChange(r.Context(), db.ScheduleSubscriptionChangeParams{
-					ShopID:     shop.ID,
-					NextPlan:   db.ShopPlan(req.Plan),
-					NextPeriod: db.BillingPeriod(q.Period),
-				})
-			}
-			if err != nil {
-				a.internalError(w, "schedule plan change", err)
-				return
-			}
+		switch {
+		case sub != nil && req.Plan == "free":
+			err = a.cancelSubscription(r.Context(), shop.ID)
+		case sub != nil && paidPeriodActive(shop, sub, time.Now()):
+			_, err = a.Q.ScheduleSubscriptionChange(r.Context(), db.ScheduleSubscriptionChangeParams{
+				ShopID:     shop.ID,
+				NextPlan:   db.ShopPlan(req.Plan),
+				NextPeriod: db.BillingPeriod(q.Period),
+			})
+		}
+		if err != nil {
+			a.internalError(w, "schedule plan change", err)
+			return
 		}
 		writeJSON(w, http.StatusOK, subscribeResponse{Scheduled: true})
 		return
@@ -368,74 +374,7 @@ func (a *API) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusServiceUnavailable, "billing_unavailable", "payments are not configured")
 		return
 	}
-	params := db.CreatePaymentParams{
-		ShopID:   shop.ID,
-		Plan:     db.ShopPlan(req.Plan),
-		Amount:   q.AmountKopecks,
-		Currency: "RUB",
-		Period:   db.BillingPeriod(q.Period),
-		Kind:     q.Kind,
-	}
-	if q.FromPlan != "" {
-		params.FromPlan = db.NullShopPlan{ShopPlan: db.ShopPlan(q.FromPlan), Valid: true}
-	}
-	if q.Kind == "upgrade" {
-		params.PeriodEnd = pgtype.Timestamptz{Time: q.PeriodEnd, Valid: true}
-	}
-	pay, err := a.Q.CreatePayment(r.Context(), params)
-	if err != nil {
-		a.internalError(w, "create payment", err)
-		return
-	}
-	// Платёжная страница возвращает продавца с id платежа: кабинет по нему
-	// показывает тост «Тариф подключён» или плашку «Оплата не прошла».
-	returnURL := a.Cfg.Billing.ReturnURL
-	sep := "?"
-	if strings.Contains(returnURL, "?") {
-		sep = "&"
-	}
-	returnURL += sep + "payment=" + pay.ID.String()
-	yk, err := a.Billing.CreatePayment(r.Context(), pay.ID.String(), billing.CreatePaymentRequest{
-		Amount:  billing.Amount{Value: billing.FormatKopecks(q.AmountKopecks), Currency: "RUB"},
-		Capture: true,
-		Confirmation: &billing.Confirmation{
-			Type:      "redirect",
-			ReturnURL: returnURL,
-		},
-		SavePaymentMethod: true,
-		Description:       fmt.Sprintf("Тариф «%s» (%s) для %s", mail.PlanName(req.Plan), periodLabel(q.Period), shop.Slug),
-		Metadata: map[string]string{
-			"payment_id": pay.ID.String(),
-			"shop_id":    shop.ID.String(),
-			"period":     q.Period,
-		},
-	})
-	if err != nil {
-		a.Log.Error("subscribe: yookassa create payment failed", "error", err)
-		if serr := a.Q.SetPaymentStatus(r.Context(), db.SetPaymentStatusParams{
-			ID:     pay.ID,
-			Status: db.PaymentStatusCanceled,
-		}); serr != nil {
-			a.Log.Error("subscribe: cancel failed payment", "payment_id", pay.ID, "error", serr)
-		}
-		apiError(w, http.StatusBadGateway, "payment_provider_error", "payment provider is unavailable, try again later")
-		return
-	}
-	if err := a.Q.SetPaymentProvider(r.Context(), db.SetPaymentProviderParams{
-		ID:                pay.ID,
-		ProviderPaymentID: &yk.ID,
-	}); err != nil {
-		a.internalError(w, "save provider payment id", err)
-		return
-	}
-	var confirmationURL string
-	if yk.Confirmation != nil {
-		confirmationURL = yk.Confirmation.ConfirmationURL
-	}
-	writeJSON(w, http.StatusOK, subscribeResponse{
-		PaymentID:       pay.ID.String(),
-		ConfirmationURL: confirmationURL,
-	})
+	a.handleManualCheckout(w, r, shop.ID, q.Plan, q.Period)
 }
 
 func periodLabel(period string) string {
@@ -448,13 +387,28 @@ func periodLabel(period string) string {
 // handleStartTrial — пробный «Про» на 7 дней без карты, один раз на аккаунт.
 func (a *API) handleStartTrial(w http.ResponseWriter, r *http.Request) {
 	shop := shopFromCtx(r)
-	n, err := a.Q.StartTrial(r.Context(), shop.ID)
+	ctx := r.Context()
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		a.internalError(w, "start trial transaction", err)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := a.Q.WithTx(tx)
+	n, err := q.ClaimAccountTrial(ctx, shop.OwnerID)
+	if err == nil && n > 0 {
+		n, err = q.StartTrial(ctx, shop.ID)
+	}
 	if err != nil {
 		a.internalError(w, "start trial", err)
 		return
 	}
 	if n == 0 {
 		apiError(w, http.StatusConflict, "trial_unavailable", "trial is available once per account and only on the free plan")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		a.internalError(w, "commit trial", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -529,11 +483,30 @@ func (a *API) handleListPayments(w http.ResponseWriter, r *http.Request) {
 // до конца оплаченного периода. Идемпотентен.
 func (a *API) handleCancelSubscription(w http.ResponseWriter, r *http.Request) {
 	shop := shopFromCtx(r)
-	if _, err := a.Q.CancelSubscription(r.Context(), shop.ID); err != nil {
+	if err := a.cancelSubscription(r.Context(), shop.ID); err != nil {
 		a.internalError(w, "cancel subscription", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) cancelSubscription(ctx context.Context, shopID uuid.UUID) error {
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin cancellation: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := a.Q.WithTx(tx)
+	if err := q.LockShopBilling(ctx, shopID); err != nil {
+		return fmt.Errorf("lock billing: %w", err)
+	}
+	if _, err := q.CancelSubscription(ctx, shopID); err != nil {
+		return err
+	}
+	if err := q.CancelUndispatchedRenewals(ctx, shopID); err != nil {
+		return fmt.Errorf("cancel undispatched renewals: %w", err)
+	}
+	return tx.Commit(ctx)
 }
 
 // yooKassaNotification — тело вебхука ЮKassa.
@@ -569,13 +542,16 @@ func (a *API) handleYooKassaWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch verified.Status {
-	case billing.StatusSucceeded:
-		err = a.settlePaymentSucceeded(r.Context(), verified)
-	case billing.StatusCanceled:
-		err = a.settlePaymentCanceled(r.Context(), verified)
-	default:
-		// pending / waiting_for_capture — ждём финального события.
+	err = a.settleVerifiedPayment(r.Context(), verified)
+	if errors.Is(err, errUnknownPayment) {
+		bound, bindErr := a.bindVerifiedRecurringPayment(r.Context(), verified)
+		if bindErr != nil {
+			a.internalError(w, "bind verified recurring payment", bindErr)
+			return
+		}
+		if bound {
+			err = a.settleVerifiedPayment(r.Context(), verified)
+		}
 	}
 	if errors.Is(err, errUnknownPayment) {
 		// Платёж ещё не привязан у нас (гонка с созданием) — пусть ретраит.
@@ -587,6 +563,52 @@ func (a *API) handleYooKassaWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (a *API) settleVerifiedPayment(ctx context.Context, remote billing.Payment) error {
+	switch remote.Status {
+	case billing.StatusSucceeded:
+		return a.settlePaymentSucceeded(ctx, remote)
+	case billing.StatusCanceled:
+		return a.settlePaymentCanceled(ctx, remote)
+	default:
+		return nil
+	}
+}
+
+// bindVerifiedRecurringPayment восстанавливает потерянный ответ на
+// автосписание. remote получен напрямую из ЮKassa, не из тела вебхука.
+func (a *API) bindVerifiedRecurringPayment(ctx context.Context, remote billing.Payment) (bool, error) {
+	id, err := uuid.Parse(remote.Metadata["payment_id"])
+	if err != nil {
+		return false, nil
+	}
+	pay, err := a.Q.GetPaymentByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !pay.Recurring || !remote.MatchesAttempt(pay.ID.String(), pay.ShopID.String(), pay.Amount, pay.Currency) {
+		return false, nil
+	}
+	if pay.ProviderPaymentID != nil {
+		return *pay.ProviderPaymentID == remote.ID, nil
+	}
+	n, err := a.Q.BindVerifiedRecurringPayment(ctx, db.BindVerifiedRecurringPaymentParams{
+		ID: id, ShopID: pay.ShopID, Amount: pay.Amount, Currency: pay.Currency,
+		ProviderPaymentID: &remote.ID, Succeeded: remote.Status == billing.StatusSucceeded,
+	})
+	if err != nil || n > 0 {
+		return n > 0, err
+	}
+	// Другой обработчик мог уже привязать тот же id.
+	linked, err := a.Q.GetPaymentByProviderID(ctx, &remote.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return linked.ID == id, err
 }
 
 var errUnknownPayment = errors.New("unknown provider payment")
@@ -602,16 +624,23 @@ func (a *API) settlePaymentSucceeded(ctx context.Context, p billing.Payment) err
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := a.Q.WithTx(tx)
 
+	registered, err := q.GetPaymentByProviderID(ctx, &p.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errUnknownPayment
+	}
+	if err != nil {
+		return fmt.Errorf("load payment: %w", err)
+	}
+	if err := q.LockShopBilling(ctx, registered.ShopID); err != nil {
+		return fmt.Errorf("lock billing: %w", err)
+	}
+
 	pay, err := q.SettlePayment(ctx, db.SettlePaymentParams{
 		ProviderPaymentID: &p.ID,
 		Status:            db.PaymentStatusSucceeded,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		// Либо повторная доставка (платёж уже не pending), либо чужой id.
-		if _, gerr := a.Q.GetPaymentByProviderID(ctx, &p.ID); gerr == nil {
-			return nil
-		}
-		return errUnknownPayment
+		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("settle payment: %w", err)
@@ -629,26 +658,56 @@ func (a *API) settlePaymentSucceeded(ctx context.Context, p billing.Payment) err
 	if err != nil {
 		return fmt.Errorf("load subscription: %w", err)
 	}
-	start, end := a.paidPeriod(pay, shop, sub, time.Now())
+	now := time.Now()
+	start, end := a.paidPeriod(pay, shop, sub, now)
+	histStart := start
+	plan, period := pay.Plan, pay.Period
+	if sub != nil && sub.PeriodEnd.Time.After(now) &&
+		((pay.Kind == "switch" && sub.Period == db.BillingPeriodMonth) ||
+			(pay.Recurring && pay.Period == db.BillingPeriodMonth && sub.Period == db.BillingPeriodYear)) {
+		overlap, err := q.HasOverlappingMonthlyOrAnnualPayment(ctx, db.HasOverlappingMonthlyOrAnnualPaymentParams{
+			ShopID: pay.ShopID, CurrentPeriodEnd: sub.PeriodEnd,
+			CheckoutCreatedAt: pay.CreatedAt, Recurring: pay.Recurring,
+		})
+		if err != nil {
+			return fmt.Errorf("check for overlapping paid periods: %w", err)
+		}
+		if overlap && pay.Recurring {
+			// Год уже начался, а плата за месяц пришла позже. Сохраняем
+			// годовой тариф и добавляем оплаченный месяц после него.
+			plan, period = sub.Plan, sub.Period
+			histStart = sub.PeriodEnd.Time
+			start, end = sub.PeriodStart.Time, histStart.AddDate(0, 0, a.Cfg.Billing.Days(false))
+		}
+		if overlap && !pay.Recurring {
+			// В цене года уже учли старый остаток месяца. Неиспользованные
+			// дни нового автопродления прибавляем к годовому периоду.
+			creditStart := sub.PeriodStart.Time
+			if now.After(creditStart) {
+				creditStart = now
+			}
+			end = end.Add(sub.PeriodEnd.Time.Sub(creditStart))
+		}
+	}
 	sub2, err := q.UpsertSubscriptionPaid(ctx, db.UpsertSubscriptionPaidParams{
 		ShopID:          pay.ShopID,
-		Plan:            pay.Plan,
-		Period:          pay.Period,
+		Plan:            plan,
+		Period:          period,
 		PeriodStart:     pgtype.Timestamptz{Time: start, Valid: true},
 		PeriodEnd:       pgtype.Timestamptz{Time: end, Valid: true},
 		PaymentMethodID: paymentMethodID,
+		Recurring:       pay.Recurring,
 	})
 	if err != nil {
 		return fmt.Errorf("upsert subscription: %w", err)
 	}
 	if err := q.SetShopPaid(ctx, db.SetShopPaidParams{
 		ID:        pay.ShopID,
-		Plan:      pay.Plan,
+		Plan:      plan,
 		PaidUntil: sub2.PeriodEnd,
 	}); err != nil {
 		return fmt.Errorf("set shop paid: %w", err)
 	}
-	histStart := start
 	if pay.Kind == "upgrade" {
 		histStart = pay.CreatedAt.Time
 	}

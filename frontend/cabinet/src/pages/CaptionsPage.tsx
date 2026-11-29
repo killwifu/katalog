@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, errorText, type Photo } from '../api'
+import { useSingleFlight } from '../lib/singleFlight'
 import { useShop } from './AppLayout'
 
 // Экран пакетного проставления подписей: последовательный проход по фото,
@@ -87,6 +88,7 @@ function CaptionWalker({
   const [saved] = useState(() => new Map<string, string>())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const flight = useSingleFlight()
   const inputRef = useRef<HTMLInputElement>(null)
   const photo = index < photos.length ? photos[index] : null
 
@@ -131,7 +133,7 @@ function CaptionWalker({
   }
 
   const save = async () => {
-    if (saving) return
+    if (!flight.enter()) return
     setSaving(true)
     setError('')
     try {
@@ -143,6 +145,7 @@ function CaptionWalker({
       // гоняло продавца по кругу.
       setError(e instanceof ApiError ? errorText(e) : 'Не удалось сохранить, попробуйте ещё раз')
     } finally {
+      flight.leave()
       setSaving(false)
     }
   }
@@ -178,6 +181,8 @@ function CaptionWalker({
           placeholder="Название / цена / артикул — Enter для следующего"
           maxLength={2000}
           className="inp mb-2"
+          aria-label="Подпись к фото"
+          readOnly={saving}
         />
         {error && <p className="mb-2 text-sm text-danger" role="alert">{error}</p>}
         <div className="flex gap-2">
@@ -186,7 +191,7 @@ function CaptionWalker({
           <button
             type="button"
             onClick={() => advance(index - 1)}
-            disabled={index === 0}
+            disabled={saving || index === 0}
             aria-label="Предыдущее фото"
             title="Предыдущее фото"
             className="btn btn--ghost"
@@ -203,6 +208,7 @@ function CaptionWalker({
           <button
             type="button"
             onClick={() => advance(index + 1)}
+            disabled={saving}
             className="btn btn--ghost"
           >
             Пропустить

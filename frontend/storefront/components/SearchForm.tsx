@@ -10,21 +10,21 @@ import { useEffect, useRef } from 'react'
 // пришли: «Сбросить поиск», крестик и очищенное поле возвращают туда.
 const DELAY = 300
 // Шапка витрины — часть страницы, а не общего layout: при переходе
-// с главной на /search поле монтируется заново. Флаг возвращает в него
-// фокус и каретку, чтобы набор не прерывался.
+// с главной на /search поле монтируется заново. Путь назначения позволяет
+// вернуть фокус и каретку только на странице, куда ведёт поиск.
 const KEEP_FOCUS = 'search-focus'
-const DRAFT = 'search-draft'
 
 export function SearchForm({ slug, initial, from }: { slug: string; initial?: string; from: string }) {
   const router = useRouter()
   const input = useRef<HTMLInputElement>(null)
   const timer = useRef<number>()
   const action = `/${encodeURIComponent(slug)}/search`
+  const draftKey = `search-draft:${slug}`
 
   useEffect(() => {
     let keep = false
     try {
-      keep = sessionStorage.getItem(KEEP_FOCUS) === '1'
+      keep = sessionStorage.getItem(KEEP_FOCUS) === location.pathname
       sessionStorage.removeItem(KEEP_FOCUS)
     } catch {}
     const el = input.current
@@ -34,36 +34,49 @@ export function SearchForm({ slug, initial, from }: { slug: string; initial?: st
     } else if (keep && el) {
       el.focus()
       try {
-        const draft = JSON.parse(sessionStorage.getItem(DRAFT) ?? 'null') as { slug: string; value: string } | null
-        if (draft?.slug === slug && typeof draft.value === 'string') {
-          el.value = draft.value
-          onInput(draft.value)
+        const draft = sessionStorage.getItem(draftKey)
+        if (draft !== null) {
+          el.value = draft
+          onInput(draft)
         }
       } catch {}
       el.setSelectionRange(el.value.length, el.value.length)
     }
-    return () => window.clearTimeout(timer.current)
+    const onResetClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return
+      }
+      if (event.target instanceof Element && event.target.closest('[data-search-reset]')) {
+        window.clearTimeout(timer.current)
+      }
+    }
+    if (initial) document.addEventListener('click', onResetClick)
+    return () => {
+      window.clearTimeout(timer.current)
+      document.removeEventListener('click', onResetClick)
+    }
   }, [])
 
   function onInput(value: string) {
-    try { sessionStorage.setItem(DRAFT, JSON.stringify({ slug, value })) } catch {}
+    try { sessionStorage.setItem(draftKey, value) } catch {}
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => {
       const q = value.trim()
       if (q === (initial ?? '')) return
+      const href = q ? `${action}?q=${encodeURIComponent(q)}&from=${encodeURIComponent(from)}` : from
       try {
-        sessionStorage.setItem(KEEP_FOCUS, '1')
+        const destination = new URL(href, location.origin).pathname
+        if (destination !== location.pathname) sessionStorage.setItem(KEEP_FOCUS, destination)
       } catch {}
       // Первый символ на обычной странице — новая запись в истории («Назад»
       // вернёт на витрину), дальнейший набор её только уточняет.
-      const href = q ? `${action}?q=${encodeURIComponent(q)}&from=${encodeURIComponent(from)}` : from
       if (initial) router.replace(href, { scroll: false })
       else router.push(href, { scroll: false })
     }, DELAY)
   }
 
   return (
-    <form className="search-form" action={action} method="get">
+    <form className="search-form" action={action} method="get" onSubmit={() => window.clearTimeout(timer.current)}>
       <input
         ref={input}
         type="search"
@@ -77,7 +90,7 @@ export function SearchForm({ slug, initial, from }: { slug: string; initial?: st
       />
       <input type="hidden" name="from" value={from} />
       {initial && (
-        <a className="search-form__clear" href={from} aria-label="Сбросить поиск">
+        <a className="search-form__clear" href={from} aria-label="Сбросить поиск" data-search-reset>
           <X size={16} strokeWidth={1.6} aria-hidden="true" />
         </a>
       )}

@@ -103,6 +103,36 @@ func TestAvitoContact(t *testing.T) {
 	}
 }
 
+func TestShopSettingsPatchPreservesOtherKeys(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := createShop(c)
+	path := "/api/v1/shops/" + shop.ID
+	patch := func(settings map[string]any) {
+		t.Helper()
+		c.mustJSON("PATCH", path, map[string]any{"settings": settings}, http.StatusOK, nil)
+	}
+	patch(map[string]any{"watermark": map[string]string{"color": "#000000"}, "msg_template": "До"})
+	patch(map[string]any{"msg_template": "После {caption}"})
+	var got struct {
+		Settings struct {
+			MsgTemplate string `json:"msg_template"`
+			Watermark   struct {
+				Color string `json:"color"`
+			} `json:"watermark"`
+		} `json:"settings"`
+	}
+	c.mustJSON("GET", path, nil, http.StatusOK, &got)
+	if got.Settings.Watermark.Color != "#000000" || got.Settings.MsgTemplate != "После {caption}" {
+		t.Fatalf("template patch removed watermark: %+v", got.Settings)
+	}
+	patch(map[string]any{"watermark": map[string]string{"color": "#FFFFFF"}})
+	c.mustJSON("GET", path, nil, http.StatusOK, &got)
+	if got.Settings.Watermark.Color != "#FFFFFF" || got.Settings.MsgTemplate != "После {caption}" {
+		t.Fatalf("watermark patch removed template: %+v", got.Settings)
+	}
+}
+
 type accountJSON struct {
 	Phone       *string `json:"phone"`
 	HasPassword bool    `json:"has_password"`

@@ -19,7 +19,7 @@ UPDATE shops
 SET name        = coalesce(sqlc.narg(name)::text, name),
     description = coalesce(sqlc.narg(description)::text, description),
     contacts    = coalesce(sqlc.narg(contacts)::jsonb, contacts),
-    settings    = coalesce(sqlc.narg(settings)::jsonb, settings),
+    settings    = settings || coalesce(sqlc.narg(settings)::jsonb, '{}'::jsonb),
     contact_publication = CASE
         WHEN sqlc.narg(contact_publication)::jsonb IS NOT NULL THEN sqlc.narg(contact_publication)::jsonb
         WHEN (sqlc.arg(revoke_contact_publication)::boolean

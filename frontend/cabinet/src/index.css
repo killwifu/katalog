@@ -303,7 +303,7 @@ select.inp:disabled { background-color: var(--color-surface-alt); }
 .au__logo { font-size: 24px; line-height: 29px; font-weight: 700; color: var(--color-ink); }
 .au__top p { font-size: 15px; line-height: 22px; color: var(--color-ink-3); text-align: right; }
 .au .lnk { color: var(--color-brand); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
-.au .lnk:hover { text-decoration: underline; }
+.au__top .lnk, .au .lnk:hover { text-decoration: underline; }
 .au__body { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0 16px 80px; }
 .au__card {
   width: 100%; max-width: 440px; padding: 40px; background: var(--color-surface);
@@ -2683,8 +2683,9 @@ textarea.ocs__inp { height: auto; min-height: 92px; padding: 11px 14px; resize: 
 .ocs__swatch { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid #CFCCC4; border-radius: 50%; cursor: pointer; font-size: 18px; font-weight: 600; color: #62615C; }
 .ocs__swatch--own { background: #F6F5F3; }
 .ocs__swatch--own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.ocs__swatch[aria-checked="true"] { border: 2px solid #2547CE; box-shadow: inset 0 0 0 2px #fff; }
-.ocs__swatch[aria-checked="true"]:not(.ocs__swatch--own)::after { content: '✓'; font-size: 14px; color: #2547CE; text-shadow: 0 0 2px #fff; }
+.ocs__swatch[aria-pressed="true"], .ocs__swatch--own[data-selected="true"] { border: 2px solid #2547CE; box-shadow: inset 0 0 0 2px #fff; }
+.ocs__swatch[aria-pressed="true"]::after { content: '✓'; font-size: 14px; color: #2547CE; text-shadow: 0 0 2px #fff; }
+.ocs__swatch--own:has(input:focus-visible) { outline: 2px solid #2547CE; outline-offset: 2px; }
 .ocs__sub { display: flex; flex-direction: column; gap: 18px; padding-top: 18px; border-top: 1px solid #E4E2DC; }
 .ocs__sub h3 { font-size: 14px; line-height: 20px; font-weight: 600; color: #1A1A18; }
 .ocs__subtext { margin-top: -6px; }

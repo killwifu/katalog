@@ -200,7 +200,10 @@ export function PhotoGrid({ photos: first, total, perPage, shop, albumTitle, sou
       <ul className="photo-grid" ref={grid}>
         {photos.map((p, i) => (
           <li key={p.id} className="photo-card">
-            <button type="button" className="photo-open" onClick={() => open(i)}>
+            <button type="button" className="photo-open" onClick={(event) => {
+              event.currentTarget.focus()
+              open(i)
+            }}>
               {failedImages.has(p.id) ? (
                 <span className="photo-unavailable"><ImageOff size={24} aria-hidden="true" /><span className="sr-only">Фото не загрузилось</span></span>
               ) : <img

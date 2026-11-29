@@ -46,8 +46,14 @@ test('repeated photo clicks while viewer loads create one history entry and canc
     if (!tree || typeof tree !== 'object') return []
     return [...(tree.type === 'button' ? [tree] : []), ...buttons(tree.props?.children)]
   }
-  buttons(render())[0].props.onClick()
-  buttons(render())[1].props.onClick()
+  let focused
+  const clickPhoto = (index) => buttons(render())[index].props.onClick({
+    currentTarget: { focus: () => { focused = index } },
+  })
+  clickPhoto(0)
+  assert.equal(focused, 0)
+  clickPhoto(1)
+  assert.equal(focused, 1)
   assert.equal(history.length, 2, 'only one viewer entry should be pushed')
   assert.equal(new URLSearchParams(location.search).get('p'), 'second')
   buttons(render()).find((button) => button.props.children === 'Отмена').props.onClick()

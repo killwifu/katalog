@@ -298,12 +298,25 @@ func (a *API) handleCancelRegistration(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &empty) {
 		return
 	}
-	user, err := a.Q.GetUserByID(r.Context(), userID(r))
+	ctx := r.Context()
+	ownerID := userID(r)
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		a.internalError(w, "begin registration cancellation", err)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := a.Q.WithTx(tx)
+	if err := q.LockShopForUpload(ctx, "shops:"+ownerID.String()); err != nil {
+		a.internalError(w, "lock owner shops", err)
+		return
+	}
+	user, err := q.GetUserByID(ctx, ownerID)
 	if err != nil {
 		a.internalError(w, "load user", err)
 		return
 	}
-	shops, err := a.Q.CountShopsByOwner(r.Context(), user.ID)
+	shops, err := q.CountShopsByOwner(ctx, user.ID)
 	if err != nil {
 		a.internalError(w, "count shops", err)
 		return
@@ -312,14 +325,18 @@ func (a *API) handleCancelRegistration(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusConflict, "already_verified", "account is already confirmed")
 		return
 	}
-	if err := a.Sessions.DeleteAllForUser(r.Context(), user.ID); err != nil {
-		a.Log.Error("cancel registration: revoke sessions failed", "error", err)
-	}
-	_ = a.Tokens.RevokeAll(r.Context(), tokenPurposeVerify, user.ID)
-	if err := a.Q.DeleteUser(r.Context(), user.ID); err != nil {
+	if err := q.DeleteUser(ctx, user.ID); err != nil {
 		a.internalError(w, "delete user", err)
 		return
 	}
+	if err := tx.Commit(ctx); err != nil {
+		a.internalError(w, "commit registration cancellation", err)
+		return
+	}
+	if err := a.Sessions.DeleteAllForUser(ctx, user.ID); err != nil {
+		a.Log.Error("cancel registration: revoke sessions failed", "error", err)
+	}
+	_ = a.Tokens.RevokeAll(ctx, tokenPurposeVerify, user.ID)
 	http.SetCookie(w, a.sessionCookie("", -1))
 	http.SetCookie(w, a.signedHintCookie("", -1))
 	w.WriteHeader(http.StatusNoContent)

@@ -611,12 +611,14 @@ function Compare({ b, year }: { b: Billing; year: boolean }) {
   const cur = (id: Plan) => (id === b.plan ? ' is-cur' : '')
   const cell = (v: string | boolean) =>
     v === true ? (
-      <span className="cmp__yes" aria-label="Есть">
-        <Icon as={Check} size={12} />
+      <span className="cmp__yes">
+        <Icon as={Check} size={12} aria-hidden="true" />
+        <span className="sr-only">Есть</span>
       </span>
     ) : v === false ? (
-      <span className="cmp__no" aria-label="Нет">
-        —
+      <span className="cmp__no">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">Нет</span>
       </span>
     ) : (
       v

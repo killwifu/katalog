@@ -15,13 +15,22 @@ function harness() {
   const storage = new Map()
   const timers = new Map()
   const routes = []
+  const listeners = new Map()
+  class ResetLink {
+    closest(selector) { return selector === '[data-search-reset]' ? this : null }
+  }
+  const location = { pathname: '/shop', origin: 'http://localhost' }
   let sequence = 0
   let refs
   let effect
   const exports = {}
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText
   vm.runInNewContext(code, {
-    exports, JSON,
+    exports, JSON, URL, location, Element: ResetLink,
+    document: {
+      addEventListener: (type, callback) => listeners.set(type, callback),
+      removeEventListener: (type) => listeners.delete(type),
+    },
     sessionStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) },
     window: { setTimeout: (fn) => { timers.set(++sequence, fn); return sequence }, clearTimeout: (id) => timers.delete(id) },
     require: (name) => {
@@ -35,7 +44,8 @@ function harness() {
   return {
     storage, routes, timers,
     flush() { const pending = [...timers.values()]; timers.clear(); pending.forEach((fn) => fn()) },
-    mount(initial, slug = 'shop', value = initial ?? '') {
+    mount(initial, slug = 'shop', value = initial ?? '', pathname = initial ? `/${slug}/search` : `/${slug}`) {
+      location.pathname = pathname
       refs = []
       const tree = exports.SearchForm({ slug, initial, from: `/${slug}` })
       const input = tree.props.children[0]
@@ -43,10 +53,42 @@ function harness() {
       refs[0].current = node
       const setup = effect
       const cleanup = setup()
-      return { node, cleanup, setup, type: (value) => input.props.onChange({ target: { value } }) }
+      return {
+        node, cleanup, setup,
+        type: (value) => input.props.onChange({ target: { value } }),
+        submit: () => tree.props.onSubmit?.(),
+        reset: (options) => listeners.get('click')?.({ button: 0, target: new ResetLink(), ...options }),
+      }
     },
   }
 }
+
+test('native search submit cancels the pending live search', () => {
+  const h = harness()
+  const form = h.mount()
+  form.type('A-003')
+  form.submit()
+  h.flush()
+  assert.deepEqual(h.routes, [])
+})
+
+test('an ordinary reset link cancels the pending query change', () => {
+  const h = harness()
+  const form = h.mount('A-003')
+  form.type('A-001')
+  form.reset()
+  h.flush()
+  assert.deepEqual(h.routes, [])
+})
+
+test('opening a reset link in a new tab keeps the active tab search', () => {
+  const h = harness()
+  const form = h.mount('A-003')
+  form.type('A-001')
+  form.reset({ ctrlKey: true })
+  h.flush()
+  assert.deepEqual(h.routes, [['replace', '/shop/search?q=A-001&from=%2Fshop']])
+})
 
 test('text typed before hydration starts a search without submitting the form', () => {
   const h = harness()
@@ -76,10 +118,38 @@ test('typing during first search navigation survives remount and updates results
   assert.equal(new URL(h.routes.at(-1)[1], 'http://localhost').searchParams.get('q'), 'курт')
 })
 
+test('editing the query does not replay it after opening an album from the results', () => {
+  const h = harness()
+  const results = h.mount('A-00')
+  results.type('A-003')
+  h.flush()
+  assert.deepEqual(h.routes, [['replace', '/shop/search?q=A-003&from=%2Fshop']])
+
+  results.cleanup()
+  const album = h.mount(undefined, 'shop', '', '/shop/album')
+  h.flush()
+  assert.equal(album.node.value, '')
+  assert.equal(h.routes.length, 1)
+})
+
+test('a draft is not replayed when a pending search is replaced by an album navigation', () => {
+  const h = harness()
+  const home = h.mount()
+  home.type('A-003')
+  h.flush()
+  assert.equal(h.storage.get('search-focus'), '/shop/search')
+
+  home.cleanup()
+  const album = h.mount(undefined, 'shop', '', '/shop/album')
+  h.flush()
+  assert.equal(album.node.value, '')
+  assert.equal(h.routes.length, 1)
+})
+
 test('StrictMode effect replay keeps the latest pending search', () => {
   const h = harness()
-  h.storage.set('search-focus', '1')
-  h.storage.set('search-draft', JSON.stringify({ slug: 'shop', value: 'курт' }))
+  h.storage.set('search-focus', '/shop/search')
+  h.storage.set('search-draft:shop', 'курт')
   const results = h.mount('ку')
   results.cleanup()
   const cleanup = results.setup()
@@ -90,18 +160,18 @@ test('StrictMode effect replay keeps the latest pending search', () => {
 
 test('draft from another shop does not replace its search text', () => {
   const h = harness()
-  h.storage.set('search-focus', '1')
-  h.storage.set('search-draft', JSON.stringify({ slug: 'other', value: 'wrong shop' }))
+  h.storage.set('search-focus', '/shop/search')
+  h.storage.set('search-draft:other', 'wrong shop')
   const results = h.mount('shirt')
   assert.equal(results.node.value, 'shirt')
   h.flush()
   assert.equal(h.routes.length, 0)
 })
 
-test('malformed saved draft does not break search restoration', () => {
+test('legacy unscoped draft does not replace the search text', () => {
   const h = harness()
-  h.storage.set('search-focus', '1')
-  h.storage.set('search-draft', JSON.stringify({ slug: 'shop' }))
+  h.storage.set('search-focus', '/shop/search')
+  h.storage.set('search-draft', JSON.stringify({ slug: 'shop', value: 'legacy draft' }))
   const results = h.mount('shirt')
   assert.equal(results.node.value, 'shirt')
   h.flush()

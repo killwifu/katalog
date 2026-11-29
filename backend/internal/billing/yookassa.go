@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,11 @@ const (
 	StatusPending   = "pending"
 	StatusSucceeded = "succeeded"
 	StatusCanceled  = "canceled"
+
+	// ЮKassa помнит ключ 24 часа. Оставляем запас для задержек, чтобы
+	// повтор после истечения срока не создал ещё один платёж.
+	PaymentRetryWindow       = 23 * time.Hour
+	ManualCheckoutAbandonAge = 24 * time.Hour
 )
 
 type Client struct {
@@ -68,6 +74,14 @@ type Payment struct {
 	Metadata      map[string]string `json:"metadata,omitempty"`
 }
 
+// MatchesAttempt проверяет привязку ответа провайдера к нашей записи.
+func (p Payment) MatchesAttempt(paymentID, shopID string, amount int64, currency string) bool {
+	remoteShop := p.Metadata["shop_id"]
+	return p.ID != "" && p.Metadata["payment_id"] == paymentID &&
+		(remoteShop == "" || remoteShop == shopID) &&
+		p.Amount == (Amount{Value: FormatKopecks(amount), Currency: currency})
+}
+
 type CreatePaymentRequest struct {
 	Amount      Amount `json:"amount"`
 	Capture     bool   `json:"capture"`
@@ -81,13 +95,8 @@ type CreatePaymentRequest struct {
 	Metadata        map[string]string `json:"metadata,omitempty"`
 }
 
-// CreatePayment создаёт платёж. idempotenceKey (у нас — UUID строки payments)
-// гарантирует, что ретрай не создаст дубль платежа на стороне ЮKassa.
-func (c *Client) CreatePayment(ctx context.Context, idempotenceKey string, req CreatePaymentRequest) (Payment, error) {
-	body, err := json.Marshal(req)
-	if err != nil {
-		return Payment{}, fmt.Errorf("marshal create payment: %w", err)
-	}
+// CreatePaymentJSON отправляет сохранённое тело запроса оплаты.
+func (c *Client) CreatePaymentJSON(ctx context.Context, idempotenceKey string, body []byte) (Payment, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/payments", bytes.NewReader(body))
 	if err != nil {
 		return Payment{}, fmt.Errorf("build create payment request: %w", err)
@@ -106,6 +115,33 @@ func (c *Client) GetPayment(ctx context.Context, id string) (Payment, error) {
 	return c.do(httpReq)
 }
 
+type responseError struct {
+	method string
+	path   string
+	status int
+	body   []byte
+}
+
+func (e *responseError) Error() string {
+	return fmt.Sprintf("yookassa %s %s: status %d: %s", e.method, e.path, e.status, e.body)
+}
+
+// IsPaymentRejected отличает отказ провайдера от неизвестного результата:
+// таймаут, ограничение частоты и 5xx не означают, что платежа нет.
+func IsPaymentRejected(err error) bool {
+	var response *responseError
+	if !errors.As(err, &response) {
+		return false
+	}
+	switch response.status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden,
+		http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUnprocessableEntity:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Client) do(req *http.Request) (Payment, error) {
 	req.SetBasicAuth(c.shopID, c.secretKey)
 	resp, err := c.http.Do(req)
@@ -118,7 +154,7 @@ func (c *Client) do(req *http.Request) (Payment, error) {
 		return Payment{}, fmt.Errorf("yookassa read response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return Payment{}, fmt.Errorf("yookassa %s %s: status %d: %s", req.Method, req.URL.Path, resp.StatusCode, raw)
+		return Payment{}, &responseError{method: req.Method, path: req.URL.Path, status: resp.StatusCode, body: raw}
 	}
 	var p Payment
 	if err := json.Unmarshal(raw, &p); err != nil {

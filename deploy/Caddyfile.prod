@@ -36,6 +36,17 @@
 
 	# Всё остальное (в т.ч. /{slug}) — витрина Next.js.
 	handle {
+		# Витрина не использует WebSocket (GHSA-c4j6-fc7j-m34r).
+		@upgrade header Upgrade *
+		respond @upgrade 400
+		# Публичные страницы читаются через GET/HEAD, POST нужен только /t.
+		@unsupported `!method('GET', 'HEAD') && !(path('/t') && method('POST'))`
+		@telemetry `path('/t') && method('POST')`
+		request_body @telemetry {
+			max_size 4KB
+		}
+		respond @unsupported 404
+		respond /_next/image 404
 		reverse_proxy storefront:3000
 	}
 

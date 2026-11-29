@@ -6,6 +6,7 @@ import { api, ApiError, API_ERRORS, errorText, type RegistrationChoices, type Si
 import { takeFlash } from '../lib/flash'
 import { PLAN_NAMES } from '../lib/plans'
 import { clearIntent, readIntent } from '../lib/signupIntent'
+import { useSingleFlight } from '../lib/singleFlight'
 import { AuthHead, AuthShell, EMAIL_RE, Field, SocialLogin, useAuthOptions } from './AuthShell'
 
 // Поля регистрации, к которым возвращает «Изменить почту» на экране
@@ -42,6 +43,7 @@ function RegisterPage() {
   const [choices, setChoices] = useState(initialChoices)
   const [errors, setErrors] = useState<{ email?: ReactNode; password?: string; offer?: string; form?: string }>({})
   const [busy, setBusy] = useState(false)
+  const flight = useSingleFlight()
   // Обычная регистрация (без тарифа в адресе) — на Бесплатном: тариф,
   // запомненный с прошлого визита на лендинг, не подхватываем.
   const [intent] = useState(() => {
@@ -57,7 +59,7 @@ function RegisterPage() {
     if (password.length < 8) next.password = 'Пароль должен быть не короче 8 символов'
     if (!choices.offer_accepted) next.offer = API_ERRORS.offer_required
     setErrors(next)
-    if (next.email || next.password || next.offer) return
+    if (next.email || next.password || next.offer || !flight.enter()) return
     setBusy(true)
     try {
       await api.register(email.trim(), password, choices, intent)
@@ -81,6 +83,7 @@ function RegisterPage() {
       else if (code === 'offer_required') setErrors({ offer: errorText(err) })
       else setErrors({ form: errorText(err) })
     } finally {
+      flight.leave()
       setBusy(false)
     }
   }
@@ -90,6 +93,7 @@ function RegisterPage() {
       setErrors({ offer: API_ERRORS.offer_required })
       return
     }
+    if (!flight.enter()) return
     setErrors({})
     setBusy(true)
     try {
@@ -97,6 +101,7 @@ function RegisterPage() {
       location.assign(result.redirect_url)
     } catch (err) {
       setErrors({ form: errorText(err) })
+      flight.leave()
       setBusy(false)
     }
   }
@@ -154,6 +159,7 @@ function OAuthSignupPage() {
   const [offerError, setOfferError] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const flight = useSingleFlight()
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -161,6 +167,7 @@ function OAuthSignupPage() {
       setOfferError(true)
       return
     }
+    if (!flight.enter()) return
     setError('')
     setBusy(true)
     try {
@@ -168,6 +175,7 @@ function OAuthSignupPage() {
       location.assign(result.redirect_url)
     } catch (err) {
       setError(errorText(err))
+      flight.leave()
       setBusy(false)
     }
   }
@@ -272,6 +280,7 @@ function LoginPage() {
   const [error, setError] = useState(search.get('oauth_error') ? 'Не удалось войти через внешний сервис — попробуйте ещё раз' : '')
   const [busy, setBusy] = useState(false)
   const [notice] = useState(() => takeFlash()?.text ?? '')
+  const flight = useSingleFlight()
 
   useEffect(() => {
     if (!locked) return
@@ -281,6 +290,7 @@ function LoginPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (locked || !flight.enter()) return
     setError('')
     setWrong(false)
     setBusy(true)
@@ -302,6 +312,7 @@ function LoginPage() {
       else if (code === 'login_locked') setLocked(true)
       else setError(errorText(err))
     } finally {
+      flight.leave()
       setBusy(false)
     }
   }

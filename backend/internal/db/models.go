@@ -686,6 +686,8 @@ type Payment struct {
 	FromPlan          NullShopPlan       `json:"from_plan"`
 	PeriodStart       pgtype.Timestamptz `json:"period_start"`
 	PeriodEnd         pgtype.Timestamptz `json:"period_end"`
+	CheckoutRequest   []byte             `json:"checkout_request"`
+	RenewalDispatched bool               `json:"renewal_dispatched"`
 }
 
 type Photo struct {
@@ -747,18 +749,19 @@ type Shop struct {
 }
 
 type Subscription struct {
-	ID              uuid.UUID          `json:"id"`
-	ShopID          uuid.UUID          `json:"shop_id"`
-	Plan            ShopPlan           `json:"plan"`
-	Status          SubscriptionStatus `json:"status"`
-	PeriodStart     pgtype.Timestamptz `json:"period_start"`
-	PeriodEnd       pgtype.Timestamptz `json:"period_end"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	PaymentMethodID *string            `json:"payment_method_id"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	Period          BillingPeriod      `json:"period"`
-	NextPlan        NullShopPlan       `json:"next_plan"`
-	NextPeriod      NullBillingPeriod  `json:"next_period"`
+	ID                uuid.UUID          `json:"id"`
+	ShopID            uuid.UUID          `json:"shop_id"`
+	Plan              ShopPlan           `json:"plan"`
+	Status            SubscriptionStatus `json:"status"`
+	PeriodStart       pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd         pgtype.Timestamptz `json:"period_end"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	PaymentMethodID   *string            `json:"payment_method_id"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	Period            BillingPeriod      `json:"period"`
+	NextPlan          NullShopPlan       `json:"next_plan"`
+	NextPeriod        NullBillingPeriod  `json:"next_period"`
+	AutoRenewDisabled bool               `json:"auto_renew_disabled"`
 }
 
 type Tab struct {
@@ -783,6 +786,7 @@ type User struct {
 	EmailVerifiedAt      pgtype.Timestamptz `json:"email_verified_at"`
 	Phone                *string            `json:"phone"`
 	RegistrationConsents []byte             `json:"registration_consents"`
+	TrialUsed            bool               `json:"trial_used"`
 }
 
 type UserIdentity struct {

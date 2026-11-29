@@ -75,13 +75,34 @@ func (a *API) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 	if !a.passwordMatches(w, user, req.Password) {
 		return
 	}
-	shops, err := a.Q.ListShopsByOwner(r.Context(), user.ID)
+	ctx := r.Context()
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		a.internalError(w, "begin account deletion", err)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := a.Q.WithTx(tx)
+	if err := q.LockShopForUpload(ctx, "shops:"+user.ID.String()); err != nil {
+		a.internalError(w, "lock owner shops", err)
+		return
+	}
+	shops, err := q.ListShopsByOwner(ctx, user.ID)
 	if err != nil {
 		a.internalError(w, "list shops", err)
 		return
 	}
-	if err := a.Q.DeleteUser(r.Context(), user.ID); err != nil {
+	for _, s := range shops {
+		if !a.checkShopDeletion(w, r, q, s.ID) {
+			return
+		}
+	}
+	if err := q.DeleteUser(ctx, user.ID); err != nil {
 		a.internalError(w, "delete user", err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		a.internalError(w, "commit account deletion", err)
 		return
 	}
 	for _, s := range shops {

@@ -592,7 +592,7 @@ export function AlbumsPage() {
       )}
 
       {loading && (
-        <div className="algrid" aria-busy="true" aria-label="Загрузка альбомов">
+        <div className="algrid" role="group" aria-busy="true" aria-label="Загрузка альбомов">
           {Array.from({ length: 12 }, (_, i) => (
             <div key={i} className="alcard">
               <div className="alcard__cover skel" />

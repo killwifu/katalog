@@ -74,6 +74,19 @@ func TestRevalidateOnShopAndAlbumChanges(t *testing.T) {
 	waitRevalidated(t, shop.Slug, 10*time.Second)
 }
 
+func TestRevalidateOnPartialShopUpdate(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := createShop(c)
+	waitRevalidated(t, shop.Slug, 10*time.Second)
+	other := createShop(c)
+	waitRevalidated(t, other.Slug, 10*time.Second)
+
+	c.mustJSON("PATCH", "/api/v1/shops/"+shop.ID,
+		map[string]any{"name": "Новое имя", "slug": other.Slug}, http.StatusConflict, nil)
+	waitRevalidated(t, shop.Slug, 10*time.Second)
+}
+
 // TestRevalidateOnShopCreateAndSuspend: адрес могли открыть до регистрации,
 // и Next закешировал 404 — по TTL он не обновляется, нужен вебхук.
 // Блокировка и разблокировка модератором меняют витрину так же.

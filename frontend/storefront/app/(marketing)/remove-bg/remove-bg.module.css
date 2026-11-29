@@ -148,16 +148,6 @@
   color: var(--brand-ink);
 }
 
-.facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 22px;
-  padding: 18px 0 34px;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-  border-top: 1px solid var(--border);
-}
-
 @media (min-width: 860px) {
   .tool { grid-template-columns: minmax(0, 1fr) 260px; align-items: start; }
   .drop { margin-bottom: 16px; }

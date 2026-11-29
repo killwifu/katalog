@@ -167,6 +167,7 @@ function RegularUpload({
   // Прогресс и итог считаются по парам «альбом + файл»: одно фото,
   // выбранное в два альбома, — это две загрузки.
   const [percent, setPercent] = useState<Record<string, number>>({})
+  const [uploadedCount, setUploadedCount] = useState(0)
   const [done, setDone] = useState<Set<string>>(new Set())
   const [failed, setFailed] = useState<Record<string, string>>({})
   const [quota, setQuota] = useState('')
@@ -260,6 +261,7 @@ function RegularUpload({
       setPhase('uploading')
       onLock(true)
       setQuota('')
+      setUploadedCount(done.size)
 
       const nowDone = new Set(done)
       // Повтор одного фото не стирает ошибки остальных.
@@ -277,6 +279,7 @@ function RegularUpload({
           files,
           signal: controller.signal,
           onProgress: (key, p) => setPercent((prev) => ({ ...prev, [pair(albumId, key)]: p })),
+          onUploaded: () => setUploadedCount((count) => count + 1),
           onConfirmed: () => {
             void queryClient.invalidateQueries({ queryKey: ['albums', shop.id] })
             void queryClient.invalidateQueries({ queryKey: ['billing', shop.id] })
@@ -322,8 +325,10 @@ function RegularUpload({
 
   let footText: string
   if (overLimit && phase === 'pick') footText = ''
-  else if (phase === 'uploading') footText = `Загружено ${doneCount} из ${valid.length}`
-  else if (phase === 'partial')
+  else if (phase === 'uploading') {
+    const total = valid.length * selected.length
+    footText = uploadedCount < total ? `Передано ${uploadedCount} из ${total} файлов` : 'Подтверждаем загрузку фото…'
+  } else if (phase === 'partial')
     footText = quota
       ? `Загружено ${doneCount} из ${valid.length} — ${quota}`
       : `Загружено ${doneCount} из ${valid.length}${failedCount > 0 ? ` · ${failedCount} не ${plural(failedCount, 'загрузилось', 'загрузились', 'загрузились')}` : ''}`
@@ -661,7 +666,16 @@ function AlbumPicker({
     onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
 
   return (
-    <div className="apick" ref={box}>
+    <div
+      className="apick"
+      ref={box}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open) return
+        e.preventDefault()
+        setOpen(false)
+        field.current?.focus()
+      }}
+    >
       <span className="wm__label" id={labelId}>
         В какие альбомы загрузить{chips.length > limit && ` · ${chips.length}`}
       </span>
@@ -681,7 +695,6 @@ function AlbumPicker({
             e.preventDefault()
             toggleOpen()
           }
-          if (e.key === 'Escape') setOpen(false)
         }}
       >
         {chips.length === 0 && <span className="apick__ph">Выберите один или несколько альбомов</span>}

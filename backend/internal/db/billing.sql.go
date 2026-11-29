@@ -12,16 +12,139 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const bindManualPaymentProvider = `-- name: BindManualPaymentProvider :execrows
+UPDATE payments
+SET provider_payment_id = $2, checkout_request = NULL, updated_at = now()
+WHERE id = $1 AND NOT recurring AND status = 'pending'
+  AND (provider_payment_id IS NULL OR provider_payment_id = $2)
+`
+
+type BindManualPaymentProviderParams struct {
+	ID                uuid.UUID `json:"id"`
+	ProviderPaymentID *string   `json:"provider_payment_id"`
+}
+
+func (q *Queries) BindManualPaymentProvider(ctx context.Context, arg BindManualPaymentProviderParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindManualPaymentProvider, arg.ID, arg.ProviderPaymentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const bindVerifiedRecurringPayment = `-- name: BindVerifiedRecurringPayment :execrows
+UPDATE payments
+SET provider_payment_id = $1,
+    status = CASE WHEN $2::boolean THEN 'pending'::payment_status ELSE status END,
+    checkout_request = NULL,
+    updated_at = now()
+WHERE id = $3 AND shop_id = $4
+  AND amount = $5 AND currency = $6
+  AND recurring AND provider_payment_id IS NULL AND status IN ('pending', 'canceled')
+`
+
+type BindVerifiedRecurringPaymentParams struct {
+	ProviderPaymentID *string   `json:"provider_payment_id"`
+	Succeeded         bool      `json:"succeeded"`
+	ID                uuid.UUID `json:"id"`
+	ShopID            uuid.UUID `json:"shop_id"`
+	Amount            int64     `json:"amount"`
+	Currency          string    `json:"currency"`
+}
+
+// У успешного рекуррентного списания ответ от провайдера мог потеряться
+// до привязки id. После прямой проверки у провайдера привязываем id ровно
+// раз; старую запись canceled открываем только при подтверждённой оплате.
+func (q *Queries) BindVerifiedRecurringPayment(ctx context.Context, arg BindVerifiedRecurringPaymentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindVerifiedRecurringPayment,
+		arg.ProviderPaymentID,
+		arg.Succeeded,
+		arg.ID,
+		arg.ShopID,
+		arg.Amount,
+		arg.Currency,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const cancelSubscription = `-- name: CancelSubscription :execrows
 UPDATE subscriptions
-SET status = 'canceled', next_plan = NULL, next_period = NULL, updated_at = now()
-WHERE shop_id = $1 AND status = 'active'
+SET status = CASE WHEN status = 'active' THEN 'canceled'::subscription_status ELSE status END,
+    auto_renew_disabled = true, next_plan = NULL, next_period = NULL, updated_at = now()
+WHERE shop_id = $1 AND NOT auto_renew_disabled
 `
 
 // Отмена автопродления: подписка живёт до конца оплаченного периода,
 // запланированный переход ниже тоже отменяется — дальше будет Бесплатный.
 func (q *Queries) CancelSubscription(ctx context.Context, shopID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, cancelSubscription, shopID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cancelUnboundPayment = `-- name: CancelUnboundPayment :execrows
+UPDATE payments
+SET status = 'canceled', checkout_request = NULL, updated_at = now()
+WHERE id = $1 AND status = 'pending' AND provider_payment_id IS NULL
+`
+
+func (q *Queries) CancelUnboundPayment(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelUnboundPayment, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cancelUndispatchedRenewals = `-- name: CancelUndispatchedRenewals :exec
+UPDATE payments
+SET status = 'canceled', checkout_request = NULL, updated_at = now()
+WHERE shop_id = $1 AND recurring AND status = 'pending'
+  AND NOT renewal_dispatched AND provider_payment_id IS NULL
+`
+
+func (q *Queries) CancelUndispatchedRenewals(ctx context.Context, shopID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, cancelUndispatchedRenewals, shopID)
+	return err
+}
+
+const checkRenewalAuthorization = `-- name: CheckRenewalAuthorization :one
+SELECT NOT s.auto_renew_disabled AND NOT EXISTS (
+    SELECT 1 FROM payments p
+    WHERE p.shop_id = s.shop_id AND NOT p.recurring
+      AND ((p.status = 'succeeded' AND p.updated_at > $1)
+        OR (p.status = 'pending'
+            AND (p.provider_payment_id IS NOT NULL OR p.created_at >= $2)))
+) AS authorized
+FROM subscriptions s WHERE s.shop_id = $3
+`
+
+type CheckRenewalAuthorizationParams struct {
+	RenewalCreatedAt pgtype.Timestamptz `json:"renewal_created_at"`
+	UnboundCutoff    pgtype.Timestamptz `json:"unbound_cutoff"`
+	ShopID           uuid.UUID          `json:"shop_id"`
+}
+
+// Старая рекуррентная попытка также не должна создавать платёж
+// после начала ручной оплаты.
+func (q *Queries) CheckRenewalAuthorization(ctx context.Context, arg CheckRenewalAuthorizationParams) (pgtype.Bool, error) {
+	row := q.db.QueryRow(ctx, checkRenewalAuthorization, arg.RenewalCreatedAt, arg.UnboundCutoff, arg.ShopID)
+	var authorized pgtype.Bool
+	err := row.Scan(&authorized)
+	return authorized, err
+}
+
+const claimAccountTrial = `-- name: ClaimAccountTrial :execrows
+UPDATE users SET trial_used = true WHERE id = $1 AND NOT trial_used
+`
+
+func (q *Queries) ClaimAccountTrial(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, claimAccountTrial, id)
 	if err != nil {
 		return 0, err
 	}
@@ -41,35 +164,35 @@ func (q *Queries) CountShopPhotos(ctx context.Context, shopID uuid.UUID) (int64,
 	return count, err
 }
 
-const createPayment = `-- name: CreatePayment :one
-INSERT INTO payments (shop_id, plan, amount, currency, recurring, period, kind, from_plan, period_end)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end
+const createManualPayment = `-- name: CreateManualPayment :one
+INSERT INTO payments (id, shop_id, plan, amount, currency, period, kind, from_plan, period_end, checkout_request)
+VALUES ($1, $2, $3, $4, 'RUB', $5, $6, $7, $8, $9)
+RETURNING id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end, checkout_request, renewal_dispatched
 `
 
-type CreatePaymentParams struct {
-	ShopID    uuid.UUID          `json:"shop_id"`
-	Plan      ShopPlan           `json:"plan"`
-	Amount    int64              `json:"amount"`
-	Currency  string             `json:"currency"`
-	Recurring bool               `json:"recurring"`
-	Period    BillingPeriod      `json:"period"`
-	Kind      string             `json:"kind"`
-	FromPlan  NullShopPlan       `json:"from_plan"`
-	PeriodEnd pgtype.Timestamptz `json:"period_end"`
+type CreateManualPaymentParams struct {
+	ID              uuid.UUID          `json:"id"`
+	ShopID          uuid.UUID          `json:"shop_id"`
+	Plan            ShopPlan           `json:"plan"`
+	Amount          int64              `json:"amount"`
+	Period          BillingPeriod      `json:"period"`
+	Kind            string             `json:"kind"`
+	FromPlan        NullShopPlan       `json:"from_plan"`
+	PeriodEnd       pgtype.Timestamptz `json:"period_end"`
+	CheckoutRequest []byte             `json:"checkout_request"`
 }
 
-func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (Payment, error) {
-	row := q.db.QueryRow(ctx, createPayment,
+func (q *Queries) CreateManualPayment(ctx context.Context, arg CreateManualPaymentParams) (Payment, error) {
+	row := q.db.QueryRow(ctx, createManualPayment,
+		arg.ID,
 		arg.ShopID,
 		arg.Plan,
 		arg.Amount,
-		arg.Currency,
-		arg.Recurring,
 		arg.Period,
 		arg.Kind,
 		arg.FromPlan,
 		arg.PeriodEnd,
+		arg.CheckoutRequest,
 	)
 	var i Payment
 	err := row.Scan(
@@ -88,6 +211,66 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 		&i.FromPlan,
 		&i.PeriodStart,
 		&i.PeriodEnd,
+		&i.CheckoutRequest,
+		&i.RenewalDispatched,
+	)
+	return i, err
+}
+
+const createPayment = `-- name: CreatePayment :one
+INSERT INTO payments (id, shop_id, plan, amount, currency, recurring, period, kind, from_plan, period_end, checkout_request)
+VALUES (coalesce($10::uuid, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, $8, $9,
+        $11)
+RETURNING id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end, checkout_request, renewal_dispatched
+`
+
+type CreatePaymentParams struct {
+	ShopID          uuid.UUID          `json:"shop_id"`
+	Plan            ShopPlan           `json:"plan"`
+	Amount          int64              `json:"amount"`
+	Currency        string             `json:"currency"`
+	Recurring       bool               `json:"recurring"`
+	Period          BillingPeriod      `json:"period"`
+	Kind            string             `json:"kind"`
+	FromPlan        NullShopPlan       `json:"from_plan"`
+	PeriodEnd       pgtype.Timestamptz `json:"period_end"`
+	ID              uuid.NullUUID      `json:"id"`
+	CheckoutRequest []byte             `json:"checkout_request"`
+}
+
+func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (Payment, error) {
+	row := q.db.QueryRow(ctx, createPayment,
+		arg.ShopID,
+		arg.Plan,
+		arg.Amount,
+		arg.Currency,
+		arg.Recurring,
+		arg.Period,
+		arg.Kind,
+		arg.FromPlan,
+		arg.PeriodEnd,
+		arg.ID,
+		arg.CheckoutRequest,
+	)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.ShopID,
+		&i.Plan,
+		&i.Amount,
+		&i.Currency,
+		&i.ProviderPaymentID,
+		&i.Status,
+		&i.Recurring,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Period,
+		&i.Kind,
+		&i.FromPlan,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.CheckoutRequest,
+		&i.RenewalDispatched,
 	)
 	return i, err
 }
@@ -144,8 +327,37 @@ func (q *Queries) ExpireSubscriptions(ctx context.Context) error {
 	return err
 }
 
+const getPaymentByID = `-- name: GetPaymentByID :one
+SELECT id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end, checkout_request, renewal_dispatched FROM payments WHERE id = $1
+`
+
+func (q *Queries) GetPaymentByID(ctx context.Context, id uuid.UUID) (Payment, error) {
+	row := q.db.QueryRow(ctx, getPaymentByID, id)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.ShopID,
+		&i.Plan,
+		&i.Amount,
+		&i.Currency,
+		&i.ProviderPaymentID,
+		&i.Status,
+		&i.Recurring,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Period,
+		&i.Kind,
+		&i.FromPlan,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.CheckoutRequest,
+		&i.RenewalDispatched,
+	)
+	return i, err
+}
+
 const getPaymentByProviderID = `-- name: GetPaymentByProviderID :one
-SELECT id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end FROM payments
+SELECT id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end, checkout_request, renewal_dispatched FROM payments
 WHERE provider_payment_id = $1
 `
 
@@ -168,13 +380,54 @@ func (q *Queries) GetPaymentByProviderID(ctx context.Context, providerPaymentID 
 		&i.FromPlan,
 		&i.PeriodStart,
 		&i.PeriodEnd,
+		&i.CheckoutRequest,
+		&i.RenewalDispatched,
+	)
+	return i, err
+}
+
+const getPendingCheckout = `-- name: GetPendingCheckout :one
+SELECT id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end, checkout_request, renewal_dispatched FROM payments
+WHERE shop_id = $1 AND status = 'pending'
+  AND (provider_payment_id IS NOT NULL OR (recurring AND (checkout_request IS NOT NULL OR renewal_dispatched))
+       OR created_at >= $2)
+ORDER BY recurring DESC, (provider_payment_id IS NOT NULL) DESC, created_at DESC, id DESC
+LIMIT 1
+`
+
+type GetPendingCheckoutParams struct {
+	ShopID        uuid.UUID          `json:"shop_id"`
+	UnboundCutoff pgtype.Timestamptz `json:"unbound_cutoff"`
+}
+
+func (q *Queries) GetPendingCheckout(ctx context.Context, arg GetPendingCheckoutParams) (Payment, error) {
+	row := q.db.QueryRow(ctx, getPendingCheckout, arg.ShopID, arg.UnboundCutoff)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.ShopID,
+		&i.Plan,
+		&i.Amount,
+		&i.Currency,
+		&i.ProviderPaymentID,
+		&i.Status,
+		&i.Recurring,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Period,
+		&i.Kind,
+		&i.FromPlan,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.CheckoutRequest,
+		&i.RenewalDispatched,
 	)
 	return i, err
 }
 
 const getSubscriptionByShop = `-- name: GetSubscriptionByShop :one
 
-SELECT id, shop_id, plan, status, period_start, period_end, created_at, payment_method_id, updated_at, period, next_plan, next_period FROM subscriptions
+SELECT id, shop_id, plan, status, period_start, period_end, created_at, payment_method_id, updated_at, period, next_plan, next_period, auto_renew_disabled FROM subscriptions
 WHERE shop_id = $1
 `
 
@@ -195,12 +448,55 @@ func (q *Queries) GetSubscriptionByShop(ctx context.Context, shopID uuid.UUID) (
 		&i.Period,
 		&i.NextPlan,
 		&i.NextPeriod,
+		&i.AutoRenewDisabled,
 	)
 	return i, err
 }
 
+const hasOverlappingMonthlyOrAnnualPayment = `-- name: HasOverlappingMonthlyOrAnnualPayment :one
+SELECT EXISTS (
+    SELECT 1 FROM payments p
+    WHERE p.shop_id = $1 AND p.status = 'succeeded'
+      AND p.period_end = $2 AND p.updated_at > $3
+      AND (($4::boolean AND NOT p.recurring AND p.kind = 'switch')
+        OR (NOT $4::boolean AND p.recurring AND p.period = 'month'))
+)
+`
+
+type HasOverlappingMonthlyOrAnnualPaymentParams struct {
+	ShopID            uuid.UUID          `json:"shop_id"`
+	CurrentPeriodEnd  pgtype.Timestamptz `json:"current_period_end"`
+	CheckoutCreatedAt pgtype.Timestamptz `json:"checkout_created_at"`
+	Recurring         bool               `json:"recurring"`
+}
+
+// Старая инсталляция могла создать обе оплаты. Определяем, оплачен ли
+// текущий период встречным платежом после расчёта ещё открытой попытки.
+func (q *Queries) HasOverlappingMonthlyOrAnnualPayment(ctx context.Context, arg HasOverlappingMonthlyOrAnnualPaymentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOverlappingMonthlyOrAnnualPayment,
+		arg.ShopID,
+		arg.CurrentPeriodEnd,
+		arg.CheckoutCreatedAt,
+		arg.Recurring,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasUsedTrial = `-- name: HasUsedTrial :one
+SELECT trial_used FROM users WHERE id = $1
+`
+
+func (q *Queries) HasUsedTrial(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUsedTrial, id)
+	var trial_used bool
+	err := row.Scan(&trial_used)
+	return trial_used, err
+}
+
 const lastManualPayment = `-- name: LastManualPayment :one
-SELECT id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end FROM payments
+SELECT id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end, checkout_request, renewal_dispatched FROM payments
 WHERE shop_id = $1 AND NOT recurring AND status <> 'pending'
 ORDER BY created_at DESC
 LIMIT 1
@@ -227,12 +523,14 @@ func (q *Queries) LastManualPayment(ctx context.Context, shopID uuid.UUID) (Paym
 		&i.FromPlan,
 		&i.PeriodStart,
 		&i.PeriodEnd,
+		&i.CheckoutRequest,
+		&i.RenewalDispatched,
 	)
 	return i, err
 }
 
 const listPayments = `-- name: ListPayments :many
-SELECT id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end FROM payments
+SELECT id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end, checkout_request, renewal_dispatched FROM payments
 WHERE shop_id = $1 AND status <> 'pending'
 ORDER BY created_at DESC
 LIMIT 100
@@ -264,6 +562,8 @@ func (q *Queries) ListPayments(ctx context.Context, shopID uuid.UUID) ([]Payment
 			&i.FromPlan,
 			&i.PeriodStart,
 			&i.PeriodEnd,
+			&i.CheckoutRequest,
+			&i.RenewalDispatched,
 		); err != nil {
 			return nil, err
 		}
@@ -276,24 +576,43 @@ func (q *Queries) ListPayments(ctx context.Context, shopID uuid.UUID) ([]Payment
 }
 
 const listStuckPayments = `-- name: ListStuckPayments :many
-SELECT id, shop_id, provider_payment_id, created_at FROM payments
-WHERE status = 'pending'
-  AND created_at < now() - make_interval(mins => $1::int)
-ORDER BY created_at
+SELECT p.id, p.shop_id, p.provider_payment_id, p.created_at, p.recurring, p.checkout_request, p.amount, p.currency
+FROM payments p
+WHERE p.status = 'pending'
+  AND p.created_at < now() - make_interval(mins => $1::int)
+  AND (p.provider_payment_id IS NOT NULL OR p.checkout_request IS NULL
+       OR (p.recurring AND (NOT p.renewal_dispatched OR p.created_at > $2))
+       OR (NOT p.recurring AND p.created_at < $3))
+ORDER BY (p.recurring AND p.provider_payment_id IS NULL AND p.checkout_request IS NOT NULL
+          AND p.created_at > $2
+          AND p.created_at <= $2 + interval '2 hours'
+          AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.shop_id = p.shop_id AND NOT s.auto_renew_disabled)
+         ) DESC, p.updated_at, p.created_at, p.id
 LIMIT 100
 `
+
+type ListStuckPaymentsParams struct {
+	OlderThanMinutes    int32              `json:"older_than_minutes"`
+	RecurringRetryAfter pgtype.Timestamptz `json:"recurring_retry_after"`
+	ManualOrphanBefore  pgtype.Timestamptz `json:"manual_orphan_before"`
+}
 
 type ListStuckPaymentsRow struct {
 	ID                uuid.UUID          `json:"id"`
 	ShopID            uuid.UUID          `json:"shop_id"`
 	ProviderPaymentID *string            `json:"provider_payment_id"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	Recurring         bool               `json:"recurring"`
+	CheckoutRequest   []byte             `json:"checkout_request"`
+	Amount            int64              `json:"amount"`
+	Currency          string             `json:"currency"`
 }
 
-// Платежи, застрявшие в pending: уведомление о финальном статусе не дошло.
-// Сверяются с ЮKassa отдельной задачей — см. HandleBillingReconcile.
-func (q *Queries) ListStuckPayments(ctx context.Context, olderThanMinutes int32) ([]ListStuckPaymentsRow, error) {
-	rows, err := q.db.Query(ctx, listStuckPayments, olderThanMinutes)
+// Платежи с истекающим окном безопасного повтора проверяем первыми.
+// Остальные идут по времени последней проверки, чтобы открытая оплата
+// не удерживала место в каждой пачке.
+func (q *Queries) ListStuckPayments(ctx context.Context, arg ListStuckPaymentsParams) ([]ListStuckPaymentsRow, error) {
+	rows, err := q.db.Query(ctx, listStuckPayments, arg.OlderThanMinutes, arg.RecurringRetryAfter, arg.ManualOrphanBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -306,6 +625,10 @@ func (q *Queries) ListStuckPayments(ctx context.Context, olderThanMinutes int32)
 			&i.ShopID,
 			&i.ProviderPaymentID,
 			&i.CreatedAt,
+			&i.Recurring,
+			&i.CheckoutRequest,
+			&i.Amount,
+			&i.Currency,
 		); err != nil {
 			return nil, err
 		}
@@ -318,24 +641,35 @@ func (q *Queries) ListStuckPayments(ctx context.Context, olderThanMinutes int32)
 }
 
 const listSubscriptionsToRenew = `-- name: ListSubscriptionsToRenew :many
-SELECT s.id, s.shop_id, s.plan, s.status, s.period_start, s.period_end, s.created_at, s.payment_method_id, s.updated_at, s.period, s.next_plan, s.next_period FROM subscriptions s
-WHERE s.status = 'active'
+SELECT s.id, s.shop_id, s.plan, s.status, s.period_start, s.period_end, s.created_at, s.payment_method_id, s.updated_at, s.period, s.next_plan, s.next_period, s.auto_renew_disabled FROM subscriptions s
+WHERE ($1::uuid IS NULL OR s.shop_id = $1::uuid)
+  AND s.status = 'active'
+  AND NOT s.auto_renew_disabled
   AND s.payment_method_id IS NOT NULL
   AND s.period_end < now() + interval '1 day'
   AND s.period_end > now()
   AND NOT EXISTS (
       SELECT 1 FROM payments p
-      WHERE p.shop_id = s.shop_id AND p.recurring
-        AND p.created_at > s.period_end - interval '1 day'
+      WHERE p.shop_id = s.shop_id
+        AND ((p.recurring AND p.created_at > s.period_end - interval '1 day')
+          OR (p.status = 'pending' AND
+              (p.provider_payment_id IS NOT NULL OR
+               (p.recurring AND (p.checkout_request IS NOT NULL OR p.renewal_dispatched))
+               OR p.created_at >= $2)))
   )
 `
+
+type ListSubscriptionsToRenewParams struct {
+	ShopID        uuid.NullUUID      `json:"shop_id"`
+	UnboundCutoff pgtype.Timestamptz `json:"unbound_cutoff"`
+}
 
 // Рекуррентные списания: активные подписки с сохранённым способом оплаты,
 // истекающие в ближайшие сутки. Одна попытка на период: если автосписание
 // не прошло, повторов нет — тариф заканчивается (макет 18 · «История
 // платежей»). Прошедшее списание сдвигает period_end, и окно уезжает вперёд.
-func (q *Queries) ListSubscriptionsToRenew(ctx context.Context) ([]Subscription, error) {
-	rows, err := q.db.Query(ctx, listSubscriptionsToRenew)
+func (q *Queries) ListSubscriptionsToRenew(ctx context.Context, arg ListSubscriptionsToRenewParams) ([]Subscription, error) {
+	rows, err := q.db.Query(ctx, listSubscriptionsToRenew, arg.ShopID, arg.UnboundCutoff)
 	if err != nil {
 		return nil, err
 	}
@@ -356,6 +690,7 @@ func (q *Queries) ListSubscriptionsToRenew(ctx context.Context) ([]Subscription,
 			&i.Period,
 			&i.NextPlan,
 			&i.NextPeriod,
+			&i.AutoRenewDisabled,
 		); err != nil {
 			return nil, err
 		}
@@ -367,9 +702,51 @@ func (q *Queries) ListSubscriptionsToRenew(ctx context.Context) ([]Subscription,
 	return items, nil
 }
 
+const lockShopBilling = `-- name: LockShopBilling :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 1))
+`
+
+func (q *Queries) LockShopBilling(ctx context.Context, shopID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockShopBilling, shopID)
+	return err
+}
+
+const lockShopBillingSession = `-- name: LockShopBillingSession :exec
+SELECT pg_advisory_lock(hashtextextended($1::uuid::text, 1))
+`
+
+// Тот же замок между коммитом отметки отправки и запросом к провайдеру.
+func (q *Queries) LockShopBillingSession(ctx context.Context, shopID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockShopBillingSession, shopID)
+	return err
+}
+
+const markPaymentReconcileChecked = `-- name: MarkPaymentReconcileChecked :exec
+UPDATE payments SET updated_at = now() WHERE id = $1 AND status = 'pending'
+`
+
+func (q *Queries) MarkPaymentReconcileChecked(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markPaymentReconcileChecked, id)
+	return err
+}
+
+const markRenewalDispatched = `-- name: MarkRenewalDispatched :execrows
+UPDATE payments
+SET renewal_dispatched = true, updated_at = now()
+WHERE id = $1 AND recurring AND status = 'pending' AND provider_payment_id IS NULL
+`
+
+func (q *Queries) MarkRenewalDispatched(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, markRenewalDispatched, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const resumeSubscription = `-- name: ResumeSubscription :execrows
 UPDATE subscriptions
-SET status = 'active', updated_at = now()
+SET status = 'active', auto_renew_disabled = false, updated_at = now()
 WHERE shop_id = $1 AND status = 'canceled' AND period_end > now()
   AND payment_method_id IS NOT NULL
 `
@@ -389,6 +766,7 @@ UPDATE subscriptions
 SET next_plan   = $2::shop_plan,
     next_period = $3::billing_period,
     status      = CASE WHEN payment_method_id IS NOT NULL THEN 'active'::subscription_status ELSE status END,
+    auto_renew_disabled = payment_method_id IS NULL AND auto_renew_disabled,
     updated_at  = now()
 WHERE shop_id = $1 AND status IN ('active', 'canceled') AND period_end > now()
 `
@@ -429,8 +807,8 @@ func (q *Queries) SetPaymentPeriod(ctx context.Context, arg SetPaymentPeriodPara
 
 const setPaymentProvider = `-- name: SetPaymentProvider :exec
 UPDATE payments
-SET provider_payment_id = $2, updated_at = now()
-WHERE id = $1
+SET provider_payment_id = $2, checkout_request = NULL, updated_at = now()
+WHERE id = $1 AND (provider_payment_id IS NULL OR provider_payment_id = $2)
 `
 
 type SetPaymentProviderParams struct {
@@ -440,22 +818,6 @@ type SetPaymentProviderParams struct {
 
 func (q *Queries) SetPaymentProvider(ctx context.Context, arg SetPaymentProviderParams) error {
 	_, err := q.db.Exec(ctx, setPaymentProvider, arg.ID, arg.ProviderPaymentID)
-	return err
-}
-
-const setPaymentStatus = `-- name: SetPaymentStatus :exec
-UPDATE payments
-SET status = $2, updated_at = now()
-WHERE id = $1
-`
-
-type SetPaymentStatusParams struct {
-	ID     uuid.UUID     `json:"id"`
-	Status PaymentStatus `json:"status"`
-}
-
-func (q *Queries) SetPaymentStatus(ctx context.Context, arg SetPaymentStatusParams) error {
-	_, err := q.db.Exec(ctx, setPaymentStatus, arg.ID, arg.Status)
 	return err
 }
 
@@ -480,7 +842,7 @@ const settlePayment = `-- name: SettlePayment :one
 UPDATE payments
 SET status = $2, updated_at = now()
 WHERE provider_payment_id = $1 AND status = 'pending'
-RETURNING id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end
+RETURNING id, shop_id, plan, amount, currency, provider_payment_id, status, recurring, created_at, updated_at, period, kind, from_plan, period_start, period_end, checkout_request, renewal_dispatched
 `
 
 type SettlePaymentParams struct {
@@ -509,6 +871,8 @@ func (q *Queries) SettlePayment(ctx context.Context, arg SettlePaymentParams) (P
 		&i.FromPlan,
 		&i.PeriodStart,
 		&i.PeriodEnd,
+		&i.CheckoutRequest,
+		&i.RenewalDispatched,
 	)
 	return i, err
 }
@@ -565,11 +929,10 @@ SET plan = 'pro', paid_until = now() + interval '7 days',
     trial_ends_at = now() + interval '7 days', updated_at = now()
 WHERE shops.id = $1 AND shops.plan = 'free' AND shops.trial_ends_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.shop_id = shops.id)
-  AND NOT EXISTS (SELECT 1 FROM shops o WHERE o.owner_id = shops.owner_id AND o.trial_ends_at IS NOT NULL)
 `
 
-// Пробный «Про» на 7 дней: один раз на аккаунт и только тому, кто ещё
-// не платил (после платного тарифа пробный не предлагается).
+// Пробный «Про» на 7 дней. Право аккаунта на пробный период резервируется
+// в той же транзакции, что и включение тарифа на магазине.
 func (q *Queries) StartTrial(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, startTrial, id)
 	if err != nil {
@@ -598,20 +961,31 @@ func (q *Queries) TrashUsage(ctx context.Context, shopID uuid.UUID) (TrashUsageR
 	return i, err
 }
 
+const unlockShopBillingSession = `-- name: UnlockShopBillingSession :exec
+SELECT pg_advisory_unlock(hashtextextended($1::uuid::text, 1))
+`
+
+func (q *Queries) UnlockShopBillingSession(ctx context.Context, shopID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, unlockShopBillingSession, shopID)
+	return err
+}
+
 const upsertSubscriptionPaid = `-- name: UpsertSubscriptionPaid :one
 INSERT INTO subscriptions (shop_id, plan, period, status, period_start, period_end, payment_method_id)
 VALUES ($1, $2, $3, 'active', $4, $5, $6)
 ON CONFLICT (shop_id) DO UPDATE SET
     plan              = EXCLUDED.plan,
     period            = EXCLUDED.period,
-    status            = 'active',
+    status            = CASE WHEN $7::boolean AND subscriptions.auto_renew_disabled
+                            THEN 'canceled'::subscription_status ELSE 'active'::subscription_status END,
+    auto_renew_disabled = $7::boolean AND subscriptions.auto_renew_disabled,
     period_start      = EXCLUDED.period_start,
     period_end        = EXCLUDED.period_end,
     payment_method_id = coalesce(EXCLUDED.payment_method_id, subscriptions.payment_method_id),
     next_plan         = NULL,
     next_period       = NULL,
     updated_at        = now()
-RETURNING id, shop_id, plan, status, period_start, period_end, created_at, payment_method_id, updated_at, period, next_plan, next_period
+RETURNING id, shop_id, plan, status, period_start, period_end, created_at, payment_method_id, updated_at, period, next_plan, next_period, auto_renew_disabled
 `
 
 type UpsertSubscriptionPaidParams struct {
@@ -621,6 +995,7 @@ type UpsertSubscriptionPaidParams struct {
 	PeriodStart     pgtype.Timestamptz `json:"period_start"`
 	PeriodEnd       pgtype.Timestamptz `json:"period_end"`
 	PaymentMethodID *string            `json:"payment_method_id"`
+	Recurring       bool               `json:"recurring"`
 }
 
 // Успешная оплата: подписка создаётся или переписывается целиком — сроки
@@ -635,6 +1010,7 @@ func (q *Queries) UpsertSubscriptionPaid(ctx context.Context, arg UpsertSubscrip
 		arg.PeriodStart,
 		arg.PeriodEnd,
 		arg.PaymentMethodID,
+		arg.Recurring,
 	)
 	var i Subscription
 	err := row.Scan(
@@ -650,6 +1026,7 @@ func (q *Queries) UpsertSubscriptionPaid(ctx context.Context, arg UpsertSubscrip
 		&i.Period,
 		&i.NextPlan,
 		&i.NextPeriod,
+		&i.AutoRenewDisabled,
 	)
 	return i, err
 }

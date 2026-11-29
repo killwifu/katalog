@@ -368,7 +368,7 @@ UPDATE shops
 SET name        = coalesce($1::text, name),
     description = coalesce($2::text, description),
     contacts    = coalesce($3::jsonb, contacts),
-    settings    = coalesce($4::jsonb, settings),
+    settings    = settings || coalesce($4::jsonb, '{}'::jsonb),
     contact_publication = CASE
         WHEN $5::jsonb IS NOT NULL THEN $5::jsonb
         WHEN ($6::boolean

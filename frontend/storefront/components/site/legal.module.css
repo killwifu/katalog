@@ -26,7 +26,7 @@
 .files a,
 .article a { color: var(--brand); }
 .files a:hover,
-.article a:hover { text-decoration: underline; }
+.article a { text-decoration: underline; }
 
 .article {
   margin-top: 32px;

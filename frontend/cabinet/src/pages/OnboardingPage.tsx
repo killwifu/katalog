@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, API_ERRORS, ApiError, errorText } from '../api'
 import { clearIntent, readIntent } from '../lib/signupIntent'
 import { slugify } from './CategoriesPage'
@@ -16,14 +16,18 @@ export function OnboardingPage() {
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [touched, setTouched] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
   const [check, setCheck] = useState<{ slug: string; available: boolean; error?: string } | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const pending = useRef<AbortController | null>(null)
   const host = location.host
 
   // Пока адрес не трогали руками, ведём его за названием: продавцу
   // не нужно думать про slug, но подправить его можно.
   const effectiveSlug = (touched ? slug : slugify(name)).trim().toLowerCase()
+
+  useEffect(() => () => pending.current?.abort(), [])
 
   useEffect(() => {
     if (!effectiveSlug) return
@@ -41,8 +45,8 @@ export function OnboardingPage() {
   }, [effectiveSlug])
 
   const current = check && check.slug === effectiveSlug ? check : null
-  const slugError = !effectiveSlug
-    ? ''
+  const slugError = submitted && !effectiveSlug
+    ? 'Укажите адрес витрины'
     : current && !current.available
       ? current.error === 'slug_taken'
         ? `Адрес ${host}/${effectiveSlug} уже занят — придумайте другой`
@@ -56,18 +60,30 @@ export function OnboardingPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     // Адрес занят — кнопка не срабатывает, пока его не изменят (заметка макета).
-    if (slugError || busy) return
-    if (!name.trim()) {
+    if (slugError || pending.current) return
+    const shopName = name.trim()
+    if (!shopName) {
       setError('Укажите название')
       return
     }
     setError('')
+    setSubmitted(true)
+    if (!effectiveSlug) return
+    const controller = new AbortController()
+    const { signal } = controller
+    pending.current = controller
     setBusy(true)
     try {
-      // Кабинет ведёт один магазин на аккаунт: онбординг во второй вкладке
-      // не должен заводить второй.
-      const [existing] = await api.listShops()
-      const shop = existing ?? (await api.createShop(effectiveSlug, name.trim()))
+      // Проверка и создание идут последовательно для вкладок этого origin.
+      const findOrCreate = async () => {
+        const [existing] = await api.listShops()
+        if (signal.aborted) return
+        return existing ?? api.createShop(effectiveSlug, shopName)
+      }
+      const shop = navigator.locks
+        ? await navigator.locks.request('vuad-onboarding', { signal }, findOrCreate)
+        : await findOrCreate()
+      if (!shop || signal.aborted) return
       const intent = readIntent()
       clearIntent()
       if (intent.trial) {
@@ -89,13 +105,15 @@ export function OnboardingPage() {
       }
       await finish()
     } catch (err) {
+      if (signal.aborted) return
       if (err instanceof ApiError && ['slug_taken', 'invalid_slug', 'slug_reserved'].includes(err.code)) {
         setCheck({ slug: effectiveSlug, available: false, error: err.code })
       } else {
         setError(errorText(err))
       }
     } finally {
-      setBusy(false)
+      pending.current = null
+      if (!signal.aborted) setBusy(false)
     }
   }
 

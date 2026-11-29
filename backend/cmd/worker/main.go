@@ -122,11 +122,12 @@ func run(logger *slog.Logger) error {
 	}
 	// Биллинг: окончание оплаты и пробного периода -> Бесплатный (каждый
 	// час, чтобы пробный «Про» кончался в свой день), рекуррентные списания
-	// по истекающим в ближайшие сутки подпискам (01:00 UTC).
+	// по истекающим в ближайшие сутки подпискам. Проверяем каждый час,
+	// чтобы повторно подобрать подписку после закрытия ручной оплаты.
 	if _, err := scheduler.Register("45 * * * *", tasks.NewBillingLifecycle()); err != nil {
 		return fmt.Errorf("register billing lifecycle cron: %w", err)
 	}
-	if _, err := scheduler.Register("0 1 * * *", tasks.NewBillingRenew()); err != nil {
+	if _, err := scheduler.Register("25 * * * *", tasks.NewBillingRenew()); err != nil {
 		return fmt.Errorf("register billing renew cron: %w", err)
 	}
 	// Сверка зависших платежей — каждый час: недоставленное уведомление

@@ -85,7 +85,7 @@ export default async function SearchPage({ params, searchParams }: Props) {
             <span>
               {found.length} {albumsWord(found.length)} · фото: {photos.length}
             </span>
-            <a href={from}>Сбросить поиск</a>
+            <a href={from} data-search-reset>Сбросить поиск</a>
           </div>
           {found.length > 0 && <AlbumGrid shopSlug={slug} albums={found} />}
           {photos.length > 0 && (
