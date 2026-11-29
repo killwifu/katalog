@@ -298,7 +298,7 @@ select.inp:disabled { background-color: var(--color-surface-alt); }
    На телефоне карточка во всю ширину.
    -------------------------------------------------------------------------- */
 
-.au { min-height: 100vh; display: flex; flex-direction: column; background: var(--color-page); }
+.au { min-height: calc(100vh / var(--zoom, 1)); min-height: calc(100dvh / var(--zoom, 1)); display: flex; flex-direction: column; background: var(--color-page); }
 .au__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 24px 40px; }
 .au__logo { font-size: 24px; line-height: 29px; font-weight: 700; color: var(--color-ink); }
 .au__top p { font-size: 15px; line-height: 22px; color: var(--color-ink-3); text-align: right; }
@@ -369,6 +369,11 @@ select.inp:disabled { background-color: var(--color-surface-alt); }
   .au__body { padding: 24px 18px; }
   .au__card { padding: 24px; border-radius: 20px; }
   .au-inp input { font-size: 16px; }
+}
+@media (min-width: 601px) {
+  .au { display: grid; grid-template-rows: 1fr auto 1fr; }
+  .au__top { align-self: start; }
+  .au__body { padding: 16px; }
 }
 
 /* --- Предпросмотр водяного знака ------------------------------------------
@@ -1025,7 +1030,7 @@ button.alcard__edit { cursor: pointer; padding: 0; min-height: 0; }
 .field--cat .pop__panel { left: 0; right: 0; }
 .field--cat .catpick { width: auto; }
 .catpick__empty { padding: 8px 4px; font-size: var(--text-sm); color: var(--color-ink-3); }
-.catpick__static { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--color-ink-2); }
+.catpick__static { display: block; overflow-wrap: anywhere; font-size: var(--text-sm); color: var(--color-ink-2); }
 .frow__cat .pop__btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .segbar button:has(.segbar__note) { flex-direction: column; gap: 0; }
 .segbar__note { display: block; font-size: 10.5px; font-weight: 400; color: var(--color-ink-3); line-height: 1.2; }
@@ -1670,14 +1675,14 @@ p[role='status'].hint { display: flex; align-items: center; gap: 6px; }
    тело страницы — отступ 32 48 (28), между блоками 20.
    ========================================================================== */
 @media (min-width: 860px) {
-  .app { grid-template-columns: 184px minmax(0, 1fr); background: var(--color-surface); }
+  .app { --app-sidebar: 184px; grid-template-columns: var(--app-sidebar) minmax(0, 1fr); background: var(--color-surface); }
   .app__aside.side { position: sticky; top: 0; display: flex; flex-direction: column; height: calc(100vh / var(--zoom, 1)); padding: 16px; overflow-y: auto; background: #F1F0EC; border-right: 1px solid #E4E2DC; }
   .app__main { padding: 0; background: var(--color-surface); }
   .app__top { display: flex; justify-content: flex-end; align-items: center; gap: 16px; height: 64px; margin: 0; padding: 0 24px; border-bottom: 1px solid #E4E2DC; background: var(--color-surface); }
   .app__body { padding: 28px; }
 }
 @media (min-width: 1200px) {
-  .app { grid-template-columns: 232px minmax(0, 1fr); }
+  .app { --app-sidebar: 232px; }
   .app__aside.side { padding: 20px; }
   .app__top { padding: 0 32px; }
   .app__body { padding: 32px 48px; }
@@ -2588,11 +2593,11 @@ p[role='status'].hint { display: flex; align-items: center; gap: 6px; }
 .stlock__row span, .stlock__chart { display: block; height: 110px; border: 1px solid var(--color-line); border-radius: var(--radius-card); background: linear-gradient(180deg, #fff, #EEF1FC); }
 .stlock__row--2 span { height: 220px; }
 .stlock__chart { height: 320px; margin-bottom: 20px; }
-.stlock__card { position: absolute; left: 50%; top: 200px; transform: translateX(-50%); width: min(560px, 100%); padding: 40px 32px; text-align: center; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 20px; box-shadow: 0 18px 50px rgb(0 0 0 / 12%); }
+.stlock__card { position: fixed; z-index: 5; left: calc(50% + var(--app-sidebar, 0px) / 2); top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - var(--app-sidebar, 0px) - 36px)); max-height: calc(100% - 32px); overflow: auto; padding: 40px 32px; text-align: center; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 20px; box-shadow: 0 18px 50px rgb(0 0 0 / 12%); }
 .stlock__ico { display: inline-grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; background: var(--color-brand-soft); color: var(--color-brand); }
 .stlock__card h2 { margin: 18px 0 14px; font-size: 22px; font-weight: 600; }
 .stlock__card p { margin-bottom: 22px; font-size: 15px; line-height: 1.6; color: var(--color-ink-2); }
-@media (max-width: 599px) { .stlock__row { grid-template-columns: 1fr 1fr; } .stlock__card { top: 120px; padding: 28px 20px; } }
+@media (max-width: 599px) { .stlock__row { grid-template-columns: 1fr 1fr; } .stlock__card { padding: 28px 20px; } }
 
 /* === Обзор, Контакты, Настройки, сайдбар — перенос макетов 09/16/17 ======
    Префиксы ov / side / ocs. Серый текст — #6E6D67 (решение владельца).     */
@@ -2884,8 +2889,8 @@ textarea.ocs__inp { height: auto; min-height: 92px; padding: 11px 14px; resize: 
 }
 @media (prefers-reduced-motion: reduce) { .upbox__release, .upbox__release span, .drop--over .drop__ico { animation: none; } }
 /* Поле «Категории»: путь слева с многоточием, «+N» и шеврон справа. */
-.field--cat .pop__btn > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.pop__badge { flex: none; margin-left: 8px; color: #90908A; }
+.catpick-trigger .pop__btn { height: auto; min-height: 44px; padding-block: 8px; white-space: normal; }
+.catpick-trigger .pop__btn > span:first-child { flex: 1 1 auto; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .field--cat .pop__chev { flex: none; margin-left: 8px; }
 /* Шторка категорий на телефоне: «Можно выбрать несколько» и «Готово». */
 .catpick__note, .catpick__done { display: none !important; }
@@ -3184,7 +3189,6 @@ textarea.ocs__inp { height: auto; min-height: 92px; padding: 11px 14px; resize: 
 /* Под замком — размытая аналитика на выдуманных цифрах (макет 19 · Бесплатный тариф). */
 .stlock .stlock__ghost { filter: blur(7px); opacity: .5; user-select: none; }
 .stlock .stlock__card .btn { height: 50px; padding: 0 28px; font-size: 15px; }
-@media (min-width: 641px) { .stlock .stlock__card { top: 480px; } }
 
 /* ===== Раздел «Удаленное» (макет 20) ===== */
 .tr { color: var(--color-ink); }

@@ -35,11 +35,11 @@ function harness() {
   return {
     storage, routes, timers,
     flush() { const pending = [...timers.values()]; timers.clear(); pending.forEach((fn) => fn()) },
-    mount(initial, slug = 'shop') {
+    mount(initial, slug = 'shop', value = initial ?? '') {
       refs = []
       const tree = exports.SearchForm({ slug, initial, from: `/${slug}` })
       const input = tree.props.children[0]
-      const node = { value: initial ?? '', focus() {}, setSelectionRange() {} }
+      const node = { value, focus() {}, setSelectionRange() {} }
       refs[0].current = node
       const setup = effect
       const cleanup = setup()
@@ -47,6 +47,20 @@ function harness() {
     },
   }
 }
+
+test('text typed before hydration starts a search without submitting the form', () => {
+  const h = harness()
+  h.mount(undefined, 'shop', 'toyota')
+  h.flush()
+  assert.deepEqual(h.routes, [['push', '/shop/search?q=toyota&from=%2Fshop']])
+})
+
+test('clearing the server-rendered search field before hydration returns to the shop', () => {
+  const h = harness()
+  h.mount('toyota', 'shop', '')
+  h.flush()
+  assert.deepEqual(h.routes, [['replace', '/shop']])
+})
 
 test('typing during first search navigation survives remount and updates results', () => {
   const h = harness()

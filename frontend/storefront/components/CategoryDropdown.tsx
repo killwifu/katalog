@@ -4,8 +4,14 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CategoryPublic } from '@/lib/api'
 
+const chevron = (
+  <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
+    <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+)
+
 // «Категории» в меню витрины (макет 15). Одна разметка — три поведения:
-//   десктоп — список по наведению, подкатегории вторым уровнем справа;
+//   десктоп — наведение открывает список, клик оставляет его открытым;
 //   планшет — по нажатию, подкатегории раскрываются стрелкой в списке;
 //   телефон — нижняя шторка, подкатегории так же стрелкой.
 // Различия — в CSS (hover и ширина), здесь только «открыто/закрыто».
@@ -20,7 +26,8 @@ export function CategoryDropdown({
   categories: CategoryPublic[]
   active: boolean
 }) {
-  const [open, setOpen] = useState(false)
+  const [opening, setOpening] = useState<'hover' | 'click'>()
+  const open = Boolean(opening)
   const [expanded, setExpanded] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
 
@@ -30,10 +37,10 @@ export function CategoryDropdown({
       if (e.key !== 'Escape') return
       // Фокус — обратно на «Категории», иначе он пропадает вместе со списком.
       if (root.current?.contains(document.activeElement)) root.current.querySelector<HTMLElement>('.catdd__btn')?.focus()
-      setOpen(false)
+      setOpening(undefined)
     }
     const onDown = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false)
+      if (!root.current?.contains(e.target as Node)) setOpening(undefined)
     }
     document.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onDown)
@@ -54,8 +61,13 @@ export function CategoryDropdown({
     <div
       ref={root}
       className={`catdd${open ? ' is-open' : ''}`}
-      onMouseEnter={() => hoverable() && setOpen(true)}
-      onMouseLeave={() => hoverable() && setOpen(false)}
+      onMouseEnter={() => {
+        if (!open && hoverable()) {
+          setExpanded(null)
+          setOpening('hover')
+        }
+      }}
+      onMouseLeave={() => opening === 'hover' && setOpening(undefined)}
     >
       <button
         type="button"
@@ -63,21 +75,18 @@ export function CategoryDropdown({
         aria-expanded={open}
         aria-haspopup="true"
         data-active={active || undefined}
-        // С мышью список уже открыт наведением — нажатие не должно его гасить.
-        onClick={() => setOpen((v) => hoverable() || !v)}
+        onClick={() => setOpening(opening === 'click' ? undefined : 'click')}
       >
         Категории
-        <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
-          <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
+        {chevron}
       </button>
       {open && (
         <>
-          <div className="catdd__shade" onClick={() => setOpen(false)} />
+          <div className="catdd__shade" onClick={() => setOpening(undefined)} />
           <div className="catdd__panel" role="group" aria-label="Категории">
             <div className="catdd__head">
               <strong>Категории</strong>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Закрыть">
+              <button type="button" onClick={() => setOpening(undefined)} aria-label="Закрыть">
                 <X size={20} strokeWidth={1.6} aria-hidden="true" />
               </button>
             </div>
@@ -100,9 +109,7 @@ export function CategoryDropdown({
                           aria-label={`Подкатегории «${c.title}»`}
                           onClick={() => setExpanded(isOpen ? null : c.slug)}
                         >
-                          <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
-                            <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                          </svg>
+                          {chevron}
                         </button>
                       )}
                     </div>

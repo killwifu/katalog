@@ -4,7 +4,7 @@ import { ShopHeader } from './ShopHeader'
 import { TrackView } from './TrackView'
 import { ShopUnavailable } from './ShopUnavailable'
 import { AlbumGrid } from './AlbumGrid'
-import { Pager, PoweredBy } from './Pager'
+import { Pager } from './Pager'
 import { albumsWord } from './ShopHeader'
 import { EmptyState } from './EmptyState'
 import { ContactMenu } from './ContactMenu'
@@ -126,7 +126,6 @@ export async function ShopHome({ slug, page }: { slug: string; page: number }) {
         </>
       )}
       <Pager page={page} pages={pages} href={pageHref} label="Страницы главной" />
-      <PoweredBy />
     </main>
   )
 }

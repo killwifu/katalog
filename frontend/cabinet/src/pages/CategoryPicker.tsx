@@ -7,8 +7,7 @@ import { Icon } from '../lib/icons'
 
 // Выбор категорий у папки в массовой загрузке (макет 10) и у альбома
 // (макет 11–12 · «Выбор категорий»): список с поиском и деревом, можно
-// отметить несколько. В поле — первая (подкатегория — с путём «Категория:
-// Подкатегория») и «+N»; ничего не отмечено — «Без категории».
+// отметить несколько. В поле видны все выбранные пути категорий.
 // sheet — на телефоне шторкой снизу с «Готово» (окна альбома).
 export function CategoryPicker({
   categories,
@@ -32,8 +31,7 @@ export function CategoryPicker({
     const parent = c?.parent_id ? categories.find((x) => x.id === c.parent_id) : undefined
     return parent ? `${parent.title}: ${c?.title}` : (c?.title ?? '')
   }
-  const label = value.length === 0 ? 'Без категории' : path(value[0])
-  const more = value.length > 1 ? `+${value.length - 1}` : undefined
+  const label = value.map(path).filter(Boolean).join(', ') || 'Без категории'
   const norm = fold(query.trim())
   const match = (c: Category) => !norm || fold(c.title).includes(norm)
   const roots = categories.filter((c) => !c.parent_id)
@@ -44,16 +42,15 @@ export function CategoryPicker({
     return (
       <span className="catpick__static" title={label}>
         {label}
-        {more && ` ${more}`}
       </span>
     )
   }
   return (
     <Popover
+      className="catpick-trigger"
       open={open}
       onToggle={setOpen}
       label={label}
-      badge={more}
       title="Категории"
       active={value.length > 0}
       sheet={sheet}

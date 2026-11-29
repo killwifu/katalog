@@ -19,18 +19,19 @@ export function SearchForm({ slug, initial, from }: { slug: string; initial?: st
   const router = useRouter()
   const input = useRef<HTMLInputElement>(null)
   const timer = useRef<number>()
-  const restoreFocus = useRef(false)
   const action = `/${encodeURIComponent(slug)}/search`
 
   useEffect(() => {
-    let keep = restoreFocus.current
+    let keep = false
     try {
-      keep = keep || sessionStorage.getItem(KEEP_FOCUS) === '1'
+      keep = sessionStorage.getItem(KEEP_FOCUS) === '1'
       sessionStorage.removeItem(KEEP_FOCUS)
     } catch {}
-    restoreFocus.current = keep
     const el = input.current
-    if (keep && el) {
+    // До гидрации браузер меняет поле без вызова React onChange.
+    if (el && el.value !== (initial ?? '')) {
+      onInput(el.value)
+    } else if (keep && el) {
       el.focus()
       try {
         const draft = JSON.parse(sessionStorage.getItem(DRAFT) ?? 'null') as { slug: string; value: string } | null

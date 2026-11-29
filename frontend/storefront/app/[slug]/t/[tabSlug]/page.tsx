@@ -8,7 +8,7 @@ import { ShopHeader } from '@/components/ShopHeader'
 import { AlbumGrid } from '@/components/AlbumGrid'
 import { ChannelIcon } from '@/components/ChannelIcon'
 import { LeadLink } from '@/components/LeadLink'
-import { Pager, PoweredBy } from '@/components/Pager'
+import { Pager } from '@/components/Pager'
 import { ALBUMS_PER_PAGE, AllAlbumsHead, EmptyShop } from '@/components/ShopHome'
 
 // Чтение searchParams (страницы и сортировка «Альбомов») делает рендер
@@ -130,7 +130,6 @@ export default async function TabPage({ params, searchParams }: Props) {
             </section>
           ))
       )}
-      <PoweredBy />
     </main>
   )
 }

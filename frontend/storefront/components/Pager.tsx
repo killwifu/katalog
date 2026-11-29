@@ -46,12 +46,3 @@ export function Pager({
     </nav>
   )
 }
-
-// Подпись площадки внизу витрины.
-export function PoweredBy() {
-  return (
-    <p className="powered">
-      Витрина работает на <a href="/">вуад</a>
-    </p>
-  )
-}

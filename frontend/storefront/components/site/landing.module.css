@@ -521,6 +521,7 @@
   .foot { padding: 48px 0; }
   .footTop,
   .footBottom { flex-direction: row; align-items: center; justify-content: space-between; }
+  .footBottom > span { flex-shrink: 0; }
   .footNav { gap: 32px; }
 }
 

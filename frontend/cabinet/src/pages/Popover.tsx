@@ -6,10 +6,10 @@ import { useMenuFocus } from '../lib/menuFocus'
 // Кнопка с выпадающей панелью: сортировка, фильтр, меню «Ещё». Закрывается кликом
 // мимо и по Escape — иначе панель остаётся висеть поверх сетки.
 export function Popover({
+  className,
   open,
   onToggle,
   label,
-  badge,
   title,
   active,
   plain,
@@ -19,6 +19,7 @@ export function Popover({
   sheetTitle,
   children,
 }: {
+  className?: string
   // На телефоне — шторкой снизу с заголовком и крестиком (макет 10 ·
   // Mobile · Сортировка / Фильтр); шире — обычной панелью.
   sheet?: boolean
@@ -30,8 +31,6 @@ export function Popover({
   open: boolean
   onToggle: (open: boolean) => void
   label: string
-  // Приписка справа от подписи, приглушённая: «+2» у категорий (макет 11).
-  badge?: string
   title: string
   active?: boolean
   // Без стрелки и без подписи значения — для меню действий.
@@ -71,12 +70,12 @@ export function Popover({
   useMenuFocus(open, () => onToggle(false), box, '.pop__panel')
 
   return (
-    <div className="pop" ref={box}>
+    <div className={className ? `pop ${className}` : 'pop'} ref={box}>
       <button
         className={`btn btn--ghost pop__btn ${active ? 'pop__btn--on' : ''} ${plain && icon ? 'pop__btn--icon' : ''}`}
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label={plain ? title : `${title}: ${label}${badge ? ` ${badge}` : ''}`}
+        aria-label={plain ? title : `${title}: ${label}`}
         onClick={() => onToggle(!open)}
       >
         {icon && (
@@ -85,7 +84,6 @@ export function Popover({
           </span>
         )}
         {!(plain && icon) && <span className={icon ? 'pop__label' : undefined}>{label}</span>}
-        {badge && <span className="pop__badge">{badge}</span>}
         {!plain && chevron && (
           <span className="pop__chev">
             <Icon as={open ? ChevronUp : ChevronDown} size={14} />

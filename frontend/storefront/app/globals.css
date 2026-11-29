@@ -538,7 +538,6 @@ html:not([data-auth='in']) .auth-in { display: none !important; }
 .legal ul { padding-left: 20px; margin: 0 0 14px; }
 .legal li { margin-bottom: 8px; }
 .legal article li { color: var(--text-2); font-size: var(--fs-sm); }
-.legal__files { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 20px; font-size: var(--fs-sm); }
 
 .complaint-form {
   display: flex;
@@ -936,7 +935,7 @@ body:has(.shopbar) {
 /* Десктоп с мышью: второй уровень — отдельным списком справа, по наведению. */
 @media (hover: hover) and (min-width: 1025px) {
   .catdd__panel > ul > li { position: relative; }
-  .catdd__more { pointer-events: none; width: 28px; }
+  .catdd__more { width: 28px; }
   .catdd__more svg { transform: rotate(-90deg) !important; }
 
   .catdd__panel > ul > li > .catdd__sub {
@@ -959,7 +958,7 @@ body:has(.shopbar) {
     inset: 0 100% 0 -22px;
   }
 
-  .catdd__panel > ul > li:hover > .catdd__sub { display: block; }
+  .catdd__panel:not(:has(> ul > .is-expanded)) > ul > li:hover > .catdd__sub { display: block; }
   .catdd__sub a { color: var(--text); }
 }
 
@@ -1052,14 +1051,6 @@ body:has(.shopbar) {
 .pager b { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
 .pager > span[aria-hidden] { color: var(--border-strong); }
 
-.powered {
-  margin: 48px 0 24px;
-  text-align: center;
-  color: var(--text-3);
-  font-size: 13px;
-}
-
-.powered a:hover { color: var(--brand); }
 .contacts-tab { padding-top: 12px; }
 
 .page:has(.shopbar) .breadcrumbs { margin-top: 20px; }
@@ -1222,6 +1213,7 @@ body:has(.shopbar) {
 @media (hover: hover) and (min-width: 1200px) {
   .catdd.is-open .catdd__btn { color: var(--text); }
   .catdd__panel { top: calc(100% + 4px); width: 260px; box-shadow: 0 24px 56px rgb(0 0 0 / 18%); }
+  .catdd__panel::before { content: ''; position: absolute; inset: -6px 0 auto; height: 6px; }
   .catdd__panel > ul, .catdd__sub > ul { display: flex; flex-direction: column; gap: 2px; }
   .catdd__row { min-height: 38px; }
   .catdd__panel a { gap: 8px; padding: 9px 8px 9px 12px; line-height: 20px; }
@@ -1536,13 +1528,14 @@ body:has(.shopbar) {
 .sfcontacts__who b { font-size: 15px; line-height: 22px; font-weight: 500; }
 .sfcontacts__who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; line-height: 20px; color: var(--text-2); }
 .sfcontacts__who small { font-size: 12px; line-height: 18px; color: var(--text-3); }
-/* Цвета мессенджеров — затемнённые до 4.5:1 с белым (как .btn-*). */
+/* Заливки из макета 15, тёмные подписи для контраста 4.5:1. */
 .sfch { height: 42px; padding: 0 18px; color: #fff; font-size: 13.5px; }
 .sfch:hover { filter: brightness(0.93); }
-.sfch--telegram { background: #1C7CB0; }
-.sfch--whatsapp { background: #107F71; }
-.sfch--vk       { background: #0062D6; }
-.sfch--max      { background: #7B3FF2; }
+.sfch--telegram { background: #229ED9; color: var(--text); }
+.sfch--whatsapp { background: #1DAA61; color: var(--text); }
+.sfch--vk       { background: #0077FF; color: #000; }
+.sfch--max      { background: #8B4DFF; }
+.sfch--vk:hover, .sfch--max:hover { filter: none; border-color: rgb(0 0 0 / 35%); }
 .sfch--avito    { background: #D9363E; }
 
 /* 404 «Витрина не найдена» */

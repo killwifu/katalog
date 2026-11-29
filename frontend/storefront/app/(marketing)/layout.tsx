@@ -49,6 +49,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
               <a href="/privacy">Политика обработки персональных данных</a>
               <a href="/legal/rightsholders">Правообладателям</a>
               <a href="/legal">Все документы</a>
+              <a href="/abuse">Пожаловаться на контент</a>
             </nav>
           </div>
           <p className={s.footDetails}>

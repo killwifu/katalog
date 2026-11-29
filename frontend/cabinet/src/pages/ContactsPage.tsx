@@ -90,6 +90,7 @@ export function ContactsPage() {
   const dirty = detailsChanged || message !== null || consent !== null
   const messageOnly = !detailsChanged && consent === null && message !== null
   const canSave = !hasErrors && (publish || revoke || clearContacts || messageOnly)
+  const publicationAction = !revoke && !clearContacts && !messageOnly && (!publication?.published || detailsChanged || publish)
 
   const save = useMutation({
     mutationFn: () => api.updateContacts(shop.id, {
@@ -209,27 +210,6 @@ export function ContactsPage() {
             </small>
           </label>
 
-        </div>
-
-        <div className="ocs__card ocs__preview">
-          <h2>Как увидит покупатель</h2>
-          {shown.length === 0 ? (
-            <p className="ocs__empty">Кнопки появятся, когда вы заполните хотя бы один канал</p>
-          ) : (
-            <>
-              <div className="ocs__btns">
-                {shown.map((c) => (
-                  <span key={c.key} className={`btn-${c.key}`}>
-                    {c.label}
-                  </span>
-                ))}
-              </div>
-              <p className="ocs__lead">
-                Покупатель нажмёт кнопку — откроется чат с вами, а в поле ввода уже будет текст сообщения. В VK текст
-                не подставляется, Авито откроет ваш профиль.
-              </p>
-            </>
-          )}
           <label className="ocs__field">
             <span>Фамилия, имя, отчество</span>
             <input
@@ -265,16 +245,39 @@ export function ContactsPage() {
           ) : (
             <p className="ocs__lead">Документ согласия пока недоступен.</p>
           )}
+
+          <div className="ocs__contact-actions">
+            <button type="submit" className="btn btn--primary btn--pill ocs__save" disabled={!canSave || save.isPending}>
+              {save.isPending
+                ? publicationAction ? 'Публикую…' : 'Сохраняю…'
+                : publicationAction ? 'Опубликовать контакты' : 'Сохранить'}
+            </button>
+            {save.isError && (
+              <p className="hint hint--err" role="alert">
+                {errorText(save.error)}
+              </p>
+            )}
+          </div>
         </div>
 
-        <div className="ocs__contact-actions">
-          <button type="submit" className="btn btn--primary btn--pill ocs__save" disabled={!canSave || save.isPending}>
-            {save.isPending ? 'Сохраняю…' : 'Сохранить'}
-          </button>
-          {save.isError && (
-            <p className="hint hint--err" role="alert">
-              {errorText(save.error)}
-            </p>
+        <div className="ocs__card ocs__preview">
+          <h2>Как увидит покупатель</h2>
+          {shown.length === 0 ? (
+            <p className="ocs__empty">Кнопки появятся, когда вы заполните хотя бы один канал</p>
+          ) : (
+            <>
+              <div className="ocs__btns">
+                {shown.map((c) => (
+                  <span key={c.key} className={`btn-${c.key}`}>
+                    {c.label}
+                  </span>
+                ))}
+              </div>
+              <p className="ocs__lead">
+                Покупатель нажмёт кнопку — откроется чат с вами, а в поле ввода уже будет текст сообщения. В VK текст
+                не подставляется, Авито откроет ваш профиль.
+              </p>
+            </>
           )}
         </div>
       </div>
