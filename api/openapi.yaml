@@ -886,10 +886,11 @@ paths:
       summary: Сменить тариф (оплата через ЮKassa или переход ниже)
       description: >
         Сумма и вид платежа — как в GET /billing/quote. Для оплаты создаёт
-        платёж ЮKassa (с сохранением способа оплаты для рекуррентных
-        списаний) и возвращает confirmation_url; return_url получает
-        ?payment={payment_id}. Тариф активируется только после вебхука
-        payment.succeeded. Переход ниже (в т.ч. на free) не требует оплаты:
+        разовый платёж ЮKassa с чеком на подтверждённую почту владельца.
+        Для платных тарифов оплата доступна после пробного периода.
+        API возвращает confirmation_url; return_url получает
+        ?payment={payment_id}. Тариф активируется после подтверждения платежа
+        через API ЮKassa. Переход ниже (в т.ч. на free) не требует оплаты:
         scheduled=true, вступает в силу с конца оплаченного периода.
       requestBody:
         required: true
@@ -918,11 +919,17 @@ paths:
         "409":
           description: >-
             Тариф уже текущий (error=plan_is_current) или другая оплата
-            ещё не завершена (error=payment_pending).
+            ещё не завершена (error=payment_pending), либо пробный период
+            ещё идёт (error=trial_active).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Почта для чека не подтверждена (error=email_not_verified)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "404": { $ref: "#/components/responses/NotFound" }
         "502":
           description: ЮKassa недоступна (error=payment_provider_error)
@@ -930,7 +937,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "503":
-          description: Платежи не сконфигурированы (error=billing_unavailable)
+          description: Платежи или ставка НДС для чека не настроены (error=billing_unavailable)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -977,14 +984,16 @@ paths:
       summary: Включить пробный «Про» на 7 дней без карты
       description: >
         Один раз на аккаунт, только на Бесплатном и только если платного
-        тарифа не было. По окончании, если не оплачено, — Бесплатный.
+        тарифа не было. После пробного периода можно выбрать платный тариф.
         Регистрация «с пробным периодом» вызывает его сразу после создания магазина.
       responses:
         "204": { description: Пробный период включён }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Пробный период недоступен (error=trial_unavailable)
+          description: >-
+            Пробный период недоступен (error=trial_unavailable) или есть
+            незавершённый платёж (error=payment_pending).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1013,6 +1022,11 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Платный тариф можно выбрать после пробного периода (error=trial_active)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/v1/shops/{shopID}/billing/payments:
     parameters:
@@ -3142,13 +3156,14 @@ components:
         limits: { $ref: "#/components/schemas/PlanInfo" }
         subscription:
           type: [object, "null"]
-          required: [plan, status, period, period_end, auto_renew, next_plan, next_period]
+          required: [plan, status, period, period_end, auto_renew, can_resume, next_plan, next_period]
           properties:
             plan: { $ref: "#/components/schemas/PlanID" }
             status: { type: string, enum: [active, past_due, canceled, expired] }
             period: { $ref: "#/components/schemas/BillingPeriod" }
             period_end: { type: string, format: date-time }
             auto_renew: { type: boolean }
+            can_resume: { type: boolean }
             next_plan:
               description: Переход ниже, запланированный на конец периода.
               oneOf: [{ $ref: "#/components/schemas/PlanID" }, { type: "null" }]

@@ -35,9 +35,10 @@ export const API_ERRORS: Record<string, string> = {
   watermark_plan_required: 'Водяной знак доступен на платных тарифах',
   analytics_plan_required: 'Аналитика доступна на платных тарифах',
   trial_unavailable: 'Пробный период уже использован',
+  trial_active: 'Оплата станет доступна после окончания пробного периода.',
   resume_unavailable: 'Автопродление не включить: нет сохранённой карты — оплатите тариф заново',
   not_found: 'Не найдено',
-  billing_unavailable: 'Оплата тарифов пока недоступна — платёжный провайдер не подключён',
+  billing_unavailable: 'Оплата тарифов пока недоступна',
   payment_pending: 'У вас есть незавершённая оплата. Завершите её или дождитесь отмены и попробуйте снова.',
   payment_provider_error: 'Платёжный сервис не ответил. Попробуйте через несколько минут',
   invalid_caption: 'Подпись слишком длинная — не больше 2000 символов',
@@ -258,6 +259,7 @@ export type Billing = {
     period: BillingPeriod
     period_end: string
     auto_renew: boolean
+    can_resume: boolean
     // Переход ниже, запланированный на конец периода.
     next_plan: Plan | null
     next_period: BillingPeriod | null

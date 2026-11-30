@@ -195,6 +195,7 @@ type billingJSON struct {
 		Period    string    `json:"period"`
 		PeriodEnd time.Time `json:"period_end"`
 		AutoRenew bool      `json:"auto_renew"`
+		CanResume bool      `json:"can_resume"`
 		NextPlan  *string   `json:"next_plan"`
 	} `json:"subscription"`
 	Plans []struct {
@@ -211,10 +212,10 @@ func getBilling(c *client, shopID string) billingJSON {
 }
 
 // TestSubscribeAndWebhook: оплата тарифа через ЮKassa активирует подписку,
-// повторная доставка вебхука идемпотентна, отмена отключает автопродление.
+// повторная доставка вебхука идемпотентна.
 func TestSubscribeAndWebhook(t *testing.T) {
 	c := newClient(t)
-	registerUser(c)
+	owner := registerUser(c)
 	shop := createShop(c)
 
 	free := getBilling(c, shop.ID)
@@ -235,15 +236,53 @@ func TestSubscribeAndWebhook(t *testing.T) {
 		t.Fatal("subscribe: empty confirmation_url")
 	}
 
+	env.yk.mu.Lock()
+	request := bytes.Clone(env.yk.requests[sub.PaymentID])
+	env.yk.mu.Unlock()
+	var fiscal struct {
+		Amount  billing.Amount `json:"amount"`
+		Receipt *struct {
+			Customer struct {
+				Email string `json:"email"`
+			} `json:"customer"`
+			Items []struct {
+				Amount         billing.Amount `json:"amount"`
+				Quantity       int            `json:"quantity"`
+				VATCode        int            `json:"vat_code"`
+				PaymentMode    string         `json:"payment_mode"`
+				PaymentSubject string         `json:"payment_subject"`
+				Measure        string         `json:"measure"`
+			} `json:"items"`
+			Internet bool `json:"internet"`
+		} `json:"receipt"`
+	}
+	if err := json.Unmarshal(request, &fiscal); err != nil {
+		t.Fatalf("decode YooKassa request: %v", err)
+	}
+	if fiscal.Receipt == nil {
+		t.Fatal("YooKassa payment request has no receipt")
+	}
+	if owner.Email == nil || fiscal.Receipt.Customer.Email != *owner.Email || len(fiscal.Receipt.Items) != 1 || !fiscal.Receipt.Internet {
+		t.Fatal("receipt must use the owner email and exactly one internet purchase item")
+	}
+	item := fiscal.Receipt.Items[0]
+	if item.Amount != fiscal.Amount || item.Quantity != 1 || item.VATCode != 1 ||
+		item.PaymentMode != "full_payment" || item.PaymentSubject != "service" || item.Measure != "piece" {
+		t.Fatalf("invalid receipt item: %+v", item)
+	}
+
 	// «Оплата» на стороне ЮKassa + вебхук payment.succeeded.
 	p := env.yk.succeedByOurID(t, sub.PaymentID)
+	if p.PaymentMethod != nil {
+		t.Fatalf("one-time checkout requested saving a payment method: %+v", p.PaymentMethod)
+	}
 	postWebhook(c, ykNotification("payment.succeeded", p), http.StatusOK)
 
 	paid := getBilling(c, shop.ID)
 	if paid.Plan != "standard" || paid.BillingState != "ok" || paid.PaidUntil == nil {
 		t.Fatalf("after payment: %+v", paid)
 	}
-	if paid.Subscription == nil || paid.Subscription.Status != "active" || !paid.Subscription.AutoRenew {
+	if paid.Subscription == nil || paid.Subscription.Status != "active" || paid.Subscription.AutoRenew || paid.Subscription.CanResume {
 		t.Fatalf("after payment subscription: %+v", paid.Subscription)
 	}
 	wantEnd := time.Now().Add(30 * 24 * time.Hour)
@@ -262,15 +301,36 @@ func TestSubscribeAndWebhook(t *testing.T) {
 		t.Fatalf("webhook redelivery moved paid_until: %s -> %s", *paid.PaidUntil, *again.PaidUntil)
 	}
 
+	c.mustJSON("POST", "/api/v1/shops/"+shop.ID+"/billing/resume", nil, http.StatusConflict, nil)
+
 	// Отмена: тариф действует до конца периода, автопродление выключено.
 	c.mustJSON("POST", "/api/v1/shops/"+shop.ID+"/billing/cancel", nil, http.StatusNoContent, nil)
 	canceled := getBilling(c, shop.ID)
-	if canceled.Subscription.Status != "canceled" || canceled.Subscription.AutoRenew {
+	if canceled.Subscription.Status != "active" || canceled.Subscription.AutoRenew {
 		t.Fatalf("after cancel: %+v", canceled.Subscription)
 	}
 	if canceled.Plan != "standard" || canceled.BillingState != "ok" {
 		t.Fatalf("cancel must not drop the plan immediately: %+v", canceled)
 	}
+}
+
+func TestPendingCheckoutPreventsTrial(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := createShop(c)
+	ourID := subscribe(c, shop.ID, "pro", "month")
+	trialPath := "/api/v1/shops/" + shop.ID + "/billing/trial"
+	status, body := c.do("POST", trialPath, nil)
+	if status != http.StatusConflict || !strings.Contains(string(body), "payment_pending") {
+		t.Fatalf("start trial during checkout: %d %s", status, body)
+	}
+
+	env.yk.mu.Lock()
+	payment := env.yk.payments[env.yk.keys[ourID]]
+	payment.Status = billing.StatusCanceled
+	env.yk.mu.Unlock()
+	postWebhook(c, ykNotification("payment.canceled", payment), http.StatusOK)
+	c.mustJSON("POST", trialPath, nil, http.StatusNoContent, nil)
 }
 
 // TestBillingTenantIsolation: чужой магазин в биллинговых эндпоинтах — 404.
@@ -662,6 +722,10 @@ func TestManualCheckoutResumesSameUpgrade(t *testing.T) {
 	if after.Plan != "business" || !before.Subscription.PeriodEnd.Equal(after.Subscription.PeriodEnd) {
 		t.Fatalf("invalid entitlement after upgrade: %+v", after)
 	}
+	if after.Subscription.AutoRenew || after.Subscription.CanResume {
+		t.Fatalf("one-time upgrade retained an old payment method: %+v", after.Subscription)
+	}
+	c.mustJSON("POST", "/api/v1/shops/"+shop.ID+"/billing/resume", nil, http.StatusConflict, nil)
 	var payments int
 	if err := env.pool.QueryRow(t.Context(), "SELECT count(*) FROM payments WHERE shop_id = $1", shop.ID).Scan(&payments); err != nil || payments != 1 {
 		t.Fatalf("shop payments = %d, err %v, want 1", payments, err)
@@ -1167,6 +1231,9 @@ func TestLegacyOverlappingPaymentsPreservePurchasedTime(t *testing.T) {
 			sub := getBilling(c, shop.ID).Subscription
 			if sub.Period != "year" || time.Until(sub.PeriodEnd) < 394*24*time.Hour {
 				t.Fatalf("expected annual plan with both periods credited: %+v", sub)
+			}
+			if sub.AutoRenew || sub.CanResume {
+				t.Fatalf("older recurring payment must not reactivate renewal: %+v", sub)
 			}
 		})
 	}
