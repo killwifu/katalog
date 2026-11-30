@@ -272,13 +272,18 @@ func TestTrial(t *testing.T) {
 	// Аналитика на пробном доступна.
 	c.mustJSON("GET", "/api/v1/shops/"+shop.ID+"/stats?days=7", nil, http.StatusOK, nil)
 
-	// Оплата «Про» во время пробного: оставшиеся дни сохраняются.
-	q := getQuote(c, shop.ID, "pro", "month")
-	if q.Action != "pay" || q.AmountRub != 890 {
-		t.Fatalf("quote during trial: %+v", q)
-	}
-	if d := time.Until(q.PeriodEnd) - 37*24*time.Hour; d < -time.Hour || d > time.Hour {
-		t.Fatalf("paid period after trial ends %s, want ~now+37d", q.PeriodEnd)
+	for _, attempt := range []struct{ method, path string }{
+		{"GET", "/quote?plan=pro&period=month"},
+		{"POST", "/subscribe"},
+	} {
+		var payload any
+		if attempt.method == "POST" {
+			payload = map[string]string{"plan": "pro"}
+		}
+		status, body := c.do(attempt.method, "/api/v1/shops/"+shop.ID+"/billing"+attempt.path, payload)
+		if status != http.StatusConflict || !strings.Contains(string(body), "trial_active") {
+			t.Fatalf("%s %s during trial: %d %s", attempt.method, attempt.path, status, body)
+		}
 	}
 
 	// Не оплатили — 7 дней прошли, аккаунт на Бесплатном.
@@ -288,6 +293,11 @@ func TestTrial(t *testing.T) {
 	}
 	if b := getBilling(c, shop.ID); b.Plan != "free" || b.TrialAvailable || b.TrialEndsAt == nil {
 		t.Fatalf("after trial end: %+v", b)
+	}
+	payByOurID(c, subscribe(c, shop.ID, "pro", "month"))
+	b = getBilling(c, shop.ID)
+	if b.Plan != "pro" || b.Subscription == nil || time.Until(b.Subscription.PeriodEnd) < 29*24*time.Hour {
+		t.Fatalf("after purchase at the end of the trial: %+v", b)
 	}
 }
 

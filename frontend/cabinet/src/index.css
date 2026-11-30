@@ -2546,7 +2546,6 @@ p[role='status'].hint { display: flex; align-items: center; gap: 6px; }
 .bmodal__now { display: flex; align-items: baseline; justify-content: space-between; color: var(--color-ink); font-size: var(--text-sm); }
 .bmodal__now b { font-size: 22px; font-weight: 600; }
 .bmodal__sum > p { margin-top: 8px; line-height: 1.5; }
-.bmodal__next { display: flex; justify-content: space-between; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-line); font-size: var(--text-sm); color: var(--color-ink); }
 .bmodal__gains { margin-top: 16px; display: grid; gap: 8px; font-size: var(--text-sm); }
 .bmodal__gains li { display: flex; align-items: center; gap: 8px; }
 .bmodal__gains b { font-weight: 500; }

@@ -76,7 +76,7 @@ fi
 # и чем это аукнется. Подробности — «Что отложено» в README.
 off=()
 [ -n "$(getval SMTP_HOST)" ] || off+=("SMTP_HOST — письма в лог воркера, сброс пароля недоступен")
-[ -n "$(getval YOOKASSA_SHOP_ID)" ] || off+=("YOOKASSA_* — оплата тарифов отдаёт 503, все магазины на free")
+[ -n "$(getval YOOKASSA_SHOP_ID)" ] && [ -n "$(getval YOOKASSA_SECRET_KEY)" ] && [ -n "$(getval YOOKASSA_RECEIPT_VAT_CODE)" ] || off+=("YOOKASSA_* — разовая оплата тарифов отдаёт 503")
 [ -n "$(getval ADMIN_EMAIL)" ] || off+=("ADMIN_EMAIL — жалобы и алерты по трафику никуда не уходят")
 [ -n "$(getval BACKUP_PING_URL)" ] || off+=("BACKUP_PING_URL — бэкап базы идёт, но его сбой никто не заметит")
 [ -n "$(getval BACKUP_S3_BUCKET)" ] || off+=("BACKUP_S3_* — дампы в основном бакете: утечка ключа приложения позволит удалить и их")

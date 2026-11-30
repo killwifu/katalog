@@ -226,8 +226,9 @@ func run(m *testing.M) int {
 				"pro":      {MaxPhotos: 200, MaxStorage: 20 << 30, PriceKopecks: 89000},
 				"business": {MaxPhotos: 300, MaxStorage: 30 << 30, PriceKopecks: 169000},
 			},
-			PeriodDays: 30,
-			ReturnURL:  "http://localhost/app/billing",
+			PeriodDays:     30,
+			ReceiptVATCode: 1,
+			ReturnURL:      "http://localhost/app/billing",
 		},
 	}
 	app := &api.API{

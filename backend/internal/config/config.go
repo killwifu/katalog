@@ -119,6 +119,7 @@ type BillingConfig struct {
 	YooKassaShopID    string
 	YooKassaSecretKey string
 	YooKassaAPIURL    string
+	ReceiptVATCode    int
 	// ReturnURL — куда ЮKassa возвращает пользователя после оплаты.
 	ReturnURL string
 }
@@ -234,6 +235,7 @@ func Load() Config {
 			YooKassaShopID:    os.Getenv("YOOKASSA_SHOP_ID"),
 			YooKassaSecretKey: os.Getenv("YOOKASSA_SECRET_KEY"),
 			YooKassaAPIURL:    getenv("YOOKASSA_API_URL", "https://api.yookassa.ru/v3"),
+			ReceiptVATCode:    int(getenvInt64("YOOKASSA_RECEIPT_VAT_CODE", 0)),
 			ReturnURL:         getenv("BILLING_RETURN_URL", "http://localhost/app/billing"),
 		},
 	}

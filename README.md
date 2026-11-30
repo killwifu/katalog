@@ -93,8 +93,9 @@ make down                    # останавливает стек
 
 ## Интеграции (опциональные, включаются через env)
 
-- **Платежи (ЮKassa)**: `YOOKASSA_SHOP_ID`/`YOOKASSA_SECRET_KEY`; пусто —
-  оплата тарифов отключена (subscribe отвечает 503). Возврат после оплаты —
+- **Платежи (ЮKassa)**: `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY` и
+  `YOOKASSA_RECEIPT_VAT_CODE`. Для разовых платежей нужен код ставки НДС
+  для чека, например `1` («Без НДС») при освобождении. Возврат после оплаты —
   `BILLING_RETURN_URL`.
 - **Почта (SMTP)**: `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`/`MAIL_FROM`;
   пустой `SMTP_HOST` — письма пишутся в лог воркера (dev-режим). Письма:
@@ -232,7 +233,7 @@ IMAGE_TAG=<sha> docker compose --env-file .env -f deploy/docker-compose.prod.yml
 | Что | Переменные | Что не работает без этого |
 | --- | --- | --- |
 | Почта | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | письма уходят в лог воркера. Регистрация и вход работают (подтверждение почты нигде не проверяется), но сброс пароля недоступен: ссылка видна только в логе |
-| Платежи | `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY` | `subscribe` отдаёт 503, все магазины остаются на тарифе `free` с его лимитами |
+| Платежи | `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`, `YOOKASSA_RECEIPT_VAT_CODE` | Разовая оплата через `subscribe` отдаёт 503 |
 | CDN | `MEDIA_BASE_URL` | картинки отдаются напрямую из S3 без кеша. Работает, но это 95% трафика — на росте станет дорого и медленно |
 | Модерация | `ADMIN_EMAIL`, `STOP_WORDS` | жалобы и алерты по трафику никуда не уходят; автофлаг подписей выключен |
 

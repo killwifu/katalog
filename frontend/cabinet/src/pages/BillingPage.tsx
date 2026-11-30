@@ -53,7 +53,6 @@ export function BillingPage() {
   const shop = useShop()
   const queryClient = useQueryClient()
   const billing = useQuery({ queryKey: ['billing', shop.id], queryFn: () => api.getBilling(shop.id) })
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   // Тариф с лендинга для вошедшего продавца (заметка макета 02):
   // /app/billing?plan=…&period=year — свитч на этом периоде и сразу окно
   // перехода на тариф. «Про» с доступным пробным периодом окна не открывает:
@@ -122,7 +121,14 @@ export function BillingPage() {
     mutationFn: ({ plan, period }: { plan: Plan; period: BillingPeriod }) => api.quote(shop.id, plan, period),
     onSuccess: (quote) => {
       if (quote.action === 'pay') setAsk({ type: 'pay', quote })
-      else if (quote.action === 'schedule') setAsk({ type: 'down', quote })
+      else if (quote.action === 'schedule') {
+        const sub = billing.data?.subscription
+        if (quote.plan !== 'free' && sub && !sub.auto_renew && !sub.can_resume) {
+          setToast(`Оплатить «${PLAN_NAMES[quote.plan]}» можно после окончания текущего периода ${date(quote.period_end)}.`)
+        } else {
+          setAsk({ type: 'down', quote })
+        }
+      }
     },
     onError: (e) => setError(errorText(e)),
   })
@@ -284,7 +290,7 @@ export function BillingPage() {
             b={b}
             paid={paid}
             year={year}
-            busy={busy}
+            busy={busy || (trialActive && id !== 'free')}
             onPick={() => pick(id)}
             onTrial={() => trial.mutate()}
           />
@@ -304,7 +310,6 @@ export function BillingPage() {
         <PayDialog
           b={b}
           quote={ask.quote}
-          email={me.data?.email ?? null}
           pending={pay.isPending}
           onPay={() => pay.mutate({ plan: ask.quote.plan, period: ask.quote.period })}
           onClose={() => setAsk(null)}
@@ -414,7 +419,7 @@ function CurrentState({
             <button className="btn btn--ghost btn--pill" onClick={onCancel}>
               Отключить автопродление
             </button>
-          ) : (
+          ) : sub.can_resume && (
             <button className="btn btn--ghost btn--pill" onClick={onResume}>
               Включить автопродление
             </button>
@@ -432,12 +437,8 @@ function CurrentState({
         <p className="bill__dot bill__dot--brand">
           Осталось {left} {plural(left, 'день', 'дня', 'дней')}, карта не нужна
         </p>
-        <div className="bill__acts">
-          <button className="btn btn--primary btn--pill" disabled={busy} onClick={() => onPick(b.plan)}>
-            Оплатить «{PLAN_NAMES[b.plan]}»
-          </button>
-          {history}
-        </div>
+        <p className="bill__line">Оплата станет доступна после окончания пробного периода.</p>
+        <div className="bill__acts">{history}</div>
       </>
     )
   }
@@ -691,14 +692,12 @@ function Dialog({ label, wide, onClose, children }: { label: string; wide?: bool
 function PayDialog({
   b,
   quote,
-  email,
   pending,
   onPay,
   onClose,
 }: {
   b: Billing
   quote: BillingQuote
-  email: string | null
   pending: boolean
   onPay: () => void
   onClose: () => void
@@ -713,7 +712,7 @@ function PayDialog({
         : `Перейти на «${PLAN_NAMES[quote.plan]}»?`
   const lead =
     quote.kind === 'upgrade'
-      ? 'Тариф сменится сразу после оплаты. Дата следующего списания не изменится.'
+      ? 'Тариф сменится сразу после оплаты. Срок действия подписки не изменится.'
       : quote.kind === 'switch'
         ? 'Годовой период начнётся сразу после оплаты, оставшиеся дни месяца засчитаются.'
         : `Тариф будет оплачен до ${date(quote.period_end)}.`
@@ -724,7 +723,6 @@ function PayDialog({
       : quote.kind === 'switch'
         ? `Год «${PLAN_NAMES[quote.plan]}» — ${rub(yearPrice)}, минус ${rub(yearPrice - quote.amount_rub)} за ${quote.days} ${plural(quote.days, 'оставшийся день', 'оставшихся дня', 'оставшихся дней')} месяца`
         : `«${PLAN_NAMES[quote.plan]}» за ${quote.period === 'year' ? 'год' : 'месяц'} — до ${date(quote.period_end)}`
-  const next = quote.period === 'year' ? `${num(target.price_year_rub)} ₽/год` : `${num(target.price_rub)} ₽/мес`
   const gains =
     target.max_photos > b.limits.max_photos
       ? [
@@ -743,10 +741,6 @@ function PayDialog({
             <b>{rub(quote.amount_rub)}</b>
           </div>
           <p>{detail}</p>
-          <div className="bmodal__next">
-            <span>С {date(quote.period_end)}</span>
-            <span>{next}</span>
-          </div>
         </div>
         {gains.length > 0 && (
           <ul className="bmodal__gains">
@@ -768,7 +762,7 @@ function PayDialog({
             Перейти к оплате · {rub(quote.amount_rub)}
           </button>
         </div>
-        <p className="bmodal__foot">Оплата через ЮKassa.{email ? ` Чек придёт на ${email}.` : ''}</p>
+        <p className="bmodal__foot">Разовая оплата через ЮKassa.</p>
       </div>
     </Dialog>
   )

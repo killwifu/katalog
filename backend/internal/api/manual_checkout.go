@@ -18,7 +18,11 @@ import (
 	"katalog/backend/internal/mail"
 )
 
-var errCheckoutPlanChanged = errors.New("selected plan no longer requires payment")
+var (
+	errCheckoutPlanChanged  = errors.New("selected plan no longer requires payment")
+	errCheckoutTrialActive  = errors.New("paid checkout is available after the trial")
+	errReceiptEmailRequired = errors.New("a verified email is required for the receipt")
+)
 
 // reserveManualCheckout сериализует выбор незавершённой оплаты магазина.
 // Запись с idempotence key и точным телом запроса существует до вызова ЮKassa.
@@ -51,8 +55,19 @@ func (a *API) reserveManualCheckout(ctx context.Context, shopID uuid.UUID, desir
 		return db.Payment{}, fmt.Errorf("load current subscription: %w", err)
 	}
 	quote, _ := a.quotePlan(shop, sub, desiredPlan, year, time.Now())
+	if quote.Action == "trial_active" {
+		return db.Payment{}, errCheckoutTrialActive
+	}
 	if quote.Action != "pay" || (quote.Period == string(db.BillingPeriodYear)) != year {
 		return db.Payment{}, errCheckoutPlanChanged
+	}
+
+	owner, err := q.GetUserByID(ctx, shop.OwnerID)
+	if err != nil {
+		return db.Payment{}, fmt.Errorf("load receipt customer: %w", err)
+	}
+	if owner.Email == nil || *owner.Email == "" || !owner.EmailVerifiedAt.Valid {
+		return db.Payment{}, errReceiptEmailRequired
 	}
 
 	params := db.CreateManualPaymentParams{
@@ -69,7 +84,7 @@ func (a *API) reserveManualCheckout(ctx context.Context, shopID uuid.UUID, desir
 	if quote.Kind == "upgrade" {
 		params.PeriodEnd = pgtype.Timestamptz{Time: quote.PeriodEnd, Valid: true}
 	}
-	params.CheckoutRequest, err = a.manualCheckoutRequest(params, shop.Slug)
+	params.CheckoutRequest, err = a.manualCheckoutRequest(params, shop.Slug, *owner.Email)
 	if err != nil {
 		return db.Payment{}, err
 	}
@@ -116,7 +131,7 @@ func (a *API) checkShopDeletion(w http.ResponseWriter, r *http.Request, q *db.Qu
 	return false
 }
 
-func (a *API) manualCheckoutRequest(pay db.CreateManualPaymentParams, slug string) ([]byte, error) {
+func (a *API) manualCheckoutRequest(pay db.CreateManualPaymentParams, slug, email string) ([]byte, error) {
 	returnURL, err := url.Parse(a.Cfg.Billing.ReturnURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse payment return URL: %w", err)
@@ -124,15 +139,34 @@ func (a *API) manualCheckoutRequest(pay db.CreateManualPaymentParams, slug strin
 	query := returnURL.Query()
 	query.Set("payment", pay.ID.String())
 	returnURL.RawQuery = query.Encode()
+	amount := billing.Amount{Value: billing.FormatKopecks(pay.Amount), Currency: "RUB"}
+	plan := mail.PlanName(string(pay.Plan))
+	period := periodLabel(string(pay.Period))
+	itemName := fmt.Sprintf("Доступ к сервису ВУАД, тариф «%s» (%s)", plan, period)
+	if pay.Kind == "upgrade" {
+		itemName = fmt.Sprintf("Доплата за повышение тарифа ВУАД до «%s»", plan)
+	}
 	return json.Marshal(billing.CreatePaymentRequest{
-		Amount:  billing.Amount{Value: billing.FormatKopecks(pay.Amount), Currency: "RUB"},
+		Amount:  amount,
 		Capture: true,
+		Receipt: &billing.Receipt{
+			Customer: billing.ReceiptCustomer{Email: email},
+			Internet: true,
+			Items: []billing.ReceiptItem{{
+				Description:    itemName,
+				Amount:         amount,
+				Quantity:       1,
+				VATCode:        a.Cfg.Billing.ReceiptVATCode,
+				PaymentMode:    "full_payment",
+				PaymentSubject: "service",
+				Measure:        "piece",
+			}},
+		},
 		Confirmation: &billing.Confirmation{
 			Type:      "redirect",
 			ReturnURL: returnURL.String(),
 		},
-		SavePaymentMethod: true,
-		Description:       fmt.Sprintf("Тариф «%s» (%s) для %s", mail.PlanName(string(pay.Plan)), periodLabel(string(pay.Period)), slug),
+		Description: fmt.Sprintf("Тариф «%s» (%s) для %s", plan, period, slug),
 		Metadata: map[string]string{
 			"payment_id": pay.ID.String(),
 			"shop_id":    pay.ShopID.String(),
@@ -146,11 +180,17 @@ func (a *API) handleManualCheckout(w http.ResponseWriter, r *http.Request, shopI
 	year := period == string(db.BillingPeriodYear)
 	for range 2 {
 		pay, err := a.reserveManualCheckout(ctx, shopID, plan, year)
-		if errors.Is(err, errCheckoutPlanChanged) {
+		switch {
+		case errors.Is(err, errCheckoutPlanChanged):
 			apiError(w, http.StatusConflict, "plan_is_current", "the selected plan no longer requires payment")
 			return
-		}
-		if err != nil {
+		case errors.Is(err, errCheckoutTrialActive):
+			writeTrialActive(w)
+			return
+		case errors.Is(err, errReceiptEmailRequired):
+			apiError(w, http.StatusForbidden, "email_not_verified", "a verified email is required for the receipt")
+			return
+		case err != nil:
 			a.internalError(w, "reserve manual checkout", err)
 			return
 		}

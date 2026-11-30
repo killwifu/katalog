@@ -971,17 +971,21 @@ func (q *Queries) UnlockShopBillingSession(ctx context.Context, shopID uuid.UUID
 }
 
 const upsertSubscriptionPaid = `-- name: UpsertSubscriptionPaid :one
-INSERT INTO subscriptions (shop_id, plan, period, status, period_start, period_end, payment_method_id)
-VALUES ($1, $2, $3, 'active', $4, $5, $6)
+INSERT INTO subscriptions (shop_id, plan, period, status, period_start, period_end, payment_method_id, auto_renew_disabled)
+VALUES ($1, $2, $3, 'active', $4, $5, $6, NOT $7::boolean)
 ON CONFLICT (shop_id) DO UPDATE SET
     plan              = EXCLUDED.plan,
     period            = EXCLUDED.period,
     status            = CASE WHEN $7::boolean AND subscriptions.auto_renew_disabled
                             THEN 'canceled'::subscription_status ELSE 'active'::subscription_status END,
-    auto_renew_disabled = $7::boolean AND subscriptions.auto_renew_disabled,
+    auto_renew_disabled = EXCLUDED.auto_renew_disabled OR subscriptions.auto_renew_disabled,
     period_start      = EXCLUDED.period_start,
     period_end        = EXCLUDED.period_end,
-    payment_method_id = coalesce(EXCLUDED.payment_method_id, subscriptions.payment_method_id),
+    payment_method_id = CASE
+        WHEN EXCLUDED.auto_renew_disabled THEN NULL
+        WHEN subscriptions.auto_renew_disabled THEN subscriptions.payment_method_id
+        ELSE coalesce(EXCLUDED.payment_method_id, subscriptions.payment_method_id)
+    END,
     next_plan         = NULL,
     next_period       = NULL,
     updated_at        = now()

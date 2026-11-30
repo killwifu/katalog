@@ -82,10 +82,31 @@ func (p Payment) MatchesAttempt(paymentID, shopID string, amount int64, currency
 		p.Amount == (Amount{Value: FormatKopecks(amount), Currency: currency})
 }
 
+type Receipt struct {
+	Customer ReceiptCustomer `json:"customer"`
+	Items    []ReceiptItem   `json:"items"`
+	Internet bool            `json:"internet"`
+}
+
+type ReceiptCustomer struct {
+	Email string `json:"email"`
+}
+
+type ReceiptItem struct {
+	Description    string `json:"description"`
+	Amount         Amount `json:"amount"`
+	Quantity       int    `json:"quantity"`
+	VATCode        int    `json:"vat_code"`
+	PaymentMode    string `json:"payment_mode"`
+	PaymentSubject string `json:"payment_subject"`
+	Measure        string `json:"measure"`
+}
+
 type CreatePaymentRequest struct {
-	Amount      Amount `json:"amount"`
-	Capture     bool   `json:"capture"`
-	Description string `json:"description,omitempty"`
+	Amount      Amount   `json:"amount"`
+	Capture     bool     `json:"capture"`
+	Description string   `json:"description,omitempty"`
+	Receipt     *Receipt `json:"receipt,omitempty"`
 	// Confirmation — redirect-подтверждение для первого платежа.
 	Confirmation *Confirmation `json:"confirmation,omitempty"`
 	// SavePaymentMethod — сохранить способ оплаты для рекуррентных списаний.
@@ -119,11 +140,10 @@ type responseError struct {
 	method string
 	path   string
 	status int
-	body   []byte
 }
 
 func (e *responseError) Error() string {
-	return fmt.Sprintf("yookassa %s %s: status %d: %s", e.method, e.path, e.status, e.body)
+	return fmt.Sprintf("yookassa %s %s: status %d", e.method, e.path, e.status)
 }
 
 // IsPaymentRejected отличает отказ провайдера от неизвестного результата:
@@ -154,7 +174,7 @@ func (c *Client) do(req *http.Request) (Payment, error) {
 		return Payment{}, fmt.Errorf("yookassa read response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return Payment{}, &responseError{method: req.Method, path: req.URL.Path, status: resp.StatusCode, body: raw}
+		return Payment{}, &responseError{method: req.Method, path: req.URL.Path, status: resp.StatusCode}
 	}
 	var p Payment
 	if err := json.Unmarshal(raw, &p); err != nil {

@@ -54,6 +54,7 @@ type subscriptionInfo struct {
 	Period     string    `json:"period"`
 	PeriodEnd  time.Time `json:"period_end"`
 	AutoRenew  bool      `json:"auto_renew"`
+	CanResume  bool      `json:"can_resume"`
 	NextPlan   *string   `json:"next_plan"`
 	NextPeriod *string   `json:"next_period"`
 }
@@ -162,7 +163,8 @@ func (a *API) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 			Status:    string(sub.Status),
 			Period:    string(sub.Period),
 			PeriodEnd: sub.PeriodEnd.Time,
-			AutoRenew: sub.Status == db.SubscriptionStatusActive && sub.PaymentMethodID != nil,
+			AutoRenew: sub.Status == db.SubscriptionStatusActive && sub.PaymentMethodID != nil && !sub.AutoRenewDisabled,
+			CanResume: sub.Status == db.SubscriptionStatusCanceled && sub.PaymentMethodID != nil && sub.PeriodEnd.Time.After(time.Now()),
 		}
 		if sub.NextPlan.Valid {
 			np, npd := string(sub.NextPlan.ShopPlan), string(sub.NextPeriod.BillingPeriod)
@@ -185,7 +187,7 @@ func (a *API) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 // planQuote — что произойдёт при выборе тарифа и периода.
 type planQuote struct {
 	// Action: pay — нужна оплата; schedule — переход ниже с конца периода
-	// (без оплаты); current — это и есть текущий тариф.
+	// (без оплаты); current — текущий тариф; trial_active — оплата после пробного.
 	Action string `json:"action"`
 	// Kind — вид платежа для pay: period / upgrade / switch.
 	Kind          string `json:"kind,omitempty"`
@@ -237,15 +239,13 @@ func (a *API) quotePlan(shop db.Shop, sub *db.Subscription, plan string, year bo
 			}
 			return q, true
 		}
-		start := now
-		if shop.TrialEndsAt.Valid && shop.TrialEndsAt.Time.After(start) {
-			// Оставшиеся дни пробного периода сохраняются, оплаченный
-			// период начинается после них.
-			start = shop.TrialEndsAt.Time
+		if shop.TrialEndsAt.Valid && shop.TrialEndsAt.Time.After(now) {
+			q.Action = "trial_active"
+			return q, true
 		}
 		q.Action, q.Kind = "pay", "period"
 		q.AmountKopecks = bc.Price(plan, year)
-		q.PeriodEnd = start.AddDate(0, 0, bc.Days(year))
+		q.PeriodEnd = now.AddDate(0, 0, bc.Days(year))
 		q.AmountRub = q.AmountKopecks / 100
 		return q, true
 	}
@@ -317,7 +317,15 @@ func (a *API) handleQuoteBilling(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, _ := a.quotePlan(shop, sub, r.URL.Query().Get("plan"), year, time.Now())
+	if q.Action == "trial_active" {
+		writeTrialActive(w)
+		return
+	}
 	writeJSON(w, http.StatusOK, q)
+}
+
+func writeTrialActive(w http.ResponseWriter) {
+	apiError(w, http.StatusConflict, "trial_active", "paid checkout is available after the trial")
 }
 
 type subscribeResponse struct {
@@ -348,6 +356,9 @@ func (a *API) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 	q, _ := a.quotePlan(shop, sub, req.Plan, year, time.Now())
 
 	switch q.Action {
+	case "trial_active":
+		writeTrialActive(w)
+		return
 	case "current":
 		apiError(w, http.StatusConflict, "plan_is_current", "this plan is already active")
 		return
@@ -370,8 +381,9 @@ func (a *API) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !a.Billing.Enabled() {
-		apiError(w, http.StatusServiceUnavailable, "billing_unavailable", "payments are not configured")
+	vatCode := a.Cfg.Billing.ReceiptVATCode
+	if !a.Billing.Enabled() || vatCode < 1 || vatCode > 12 {
+		apiError(w, http.StatusServiceUnavailable, "billing_unavailable", "payments or receipt VAT are not configured")
 		return
 	}
 	a.handleManualCheckout(w, r, shop.ID, q.Plan, q.Period)
@@ -395,6 +407,19 @@ func (a *API) handleStartTrial(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := a.Q.WithTx(tx)
+	if err := q.LockShopBilling(ctx, shop.ID); err != nil {
+		a.internalError(w, "lock trial", err)
+		return
+	}
+	_, err = getPendingCheckout(ctx, q, shop.ID)
+	if err == nil {
+		apiError(w, http.StatusConflict, "payment_pending", "complete the pending payment before starting the trial")
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		a.internalError(w, "check checkout before trial", err)
+		return
+	}
 	n, err := q.ClaimAccountTrial(ctx, shop.OwnerID)
 	if err == nil && n > 0 {
 		n, err = q.StartTrial(ctx, shop.ID)
@@ -647,7 +672,7 @@ func (a *API) settlePaymentSucceeded(ctx context.Context, p billing.Payment) err
 	}
 
 	var paymentMethodID *string
-	if p.PaymentMethod != nil && p.PaymentMethod.Saved {
+	if pay.Recurring && p.PaymentMethod != nil && p.PaymentMethod.Saved {
 		paymentMethodID = &p.PaymentMethod.ID
 	}
 	shop, err := q.GetShopByID(ctx, pay.ShopID)
