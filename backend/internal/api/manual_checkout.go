@@ -54,7 +54,10 @@ func (a *API) reserveManualCheckout(ctx context.Context, shopID uuid.UUID, desir
 	if err != nil {
 		return db.Payment{}, fmt.Errorf("load current subscription: %w", err)
 	}
-	quote, _ := a.quotePlan(shop, sub, desiredPlan, year, time.Now())
+	quote, err := a.quotePlan(ctx, q, shop, sub, desiredPlan, year, time.Now())
+	if err != nil {
+		return db.Payment{}, fmt.Errorf("quote current plan: %w", err)
+	}
 	if quote.Action == "trial_active" {
 		return db.Payment{}, errCheckoutTrialActive
 	}

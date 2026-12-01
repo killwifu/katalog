@@ -54,6 +54,7 @@ var env struct {
 	q         *db.Queries
 	store     *storage.Client
 	srv       *httptest.Server
+	app       *api.API
 	mc        *minio.Client
 	rdb       *redis.Client
 	processor *worker.Processor
@@ -245,6 +246,7 @@ func run(m *testing.M) int {
 		Cfg:           cfg,
 		Log:           logger,
 	}
+	env.app = app
 	env.srv = httptest.NewServer(app.Router())
 	defer env.srv.Close()
 	// Сверка зависших платежей переотправляет уведомление на наш же вебхук,

@@ -216,13 +216,12 @@ func paidPeriodActive(shop db.Shop, sub *db.Subscription, now time.Time) bool {
 		sub.PeriodEnd.Time.After(now) && shop.Plan == sub.Plan
 }
 
+const firstStandardMonthKopecks = 1000
+
 // quotePlan считает переход на тариф plan с периодом year. Одна функция
 // для предпросмотра (модалка с суммой) и для оплаты: сумма в модалке и
 // в ЮKassa не может разойтись.
-func (a *API) quotePlan(shop db.Shop, sub *db.Subscription, plan string, year bool, now time.Time) (planQuote, bool) {
-	if planRank(plan) < 0 {
-		return planQuote{}, false
-	}
+func (a *API) quotePlan(ctx context.Context, queries *db.Queries, shop db.Shop, sub *db.Subscription, plan string, year bool, now time.Time) (planQuote, error) {
 	bc := a.Cfg.Billing
 	period := string(db.BillingPeriodMonth)
 	if year {
@@ -237,17 +236,20 @@ func (a *API) quotePlan(shop db.Shop, sub *db.Subscription, plan string, year bo
 				// Пробный период: «Про» и так закончится сам.
 				q.Action, q.PeriodEnd = "schedule", shop.PaidUntil.Time
 			}
-			return q, true
+			return q, nil
 		}
 		if shop.TrialEndsAt.Valid && shop.TrialEndsAt.Time.After(now) {
 			q.Action = "trial_active"
-			return q, true
+			return q, nil
 		}
 		q.Action, q.Kind = "pay", "period"
 		q.AmountKopecks = bc.Price(plan, year)
+		if sub == nil && plan == string(db.ShopPlanStandard) && !year && shop.ID.String() == bc.FirstStandardMonthShopID {
+			q.AmountKopecks = min(q.AmountKopecks, firstStandardMonthKopecks)
+		}
 		q.PeriodEnd = now.AddDate(0, 0, bc.Days(year))
 		q.AmountRub = q.AmountKopecks / 100
-		return q, true
+		return q, nil
 	}
 
 	cur := string(sub.Plan)
@@ -263,7 +265,17 @@ func (a *API) quotePlan(shop db.Shop, sub *db.Subscription, plan string, year bo
 	case !curYear && year:
 		// На год: годовой период начинается сразу, оставшиеся дни месяца
 		// засчитываются: 8 010 − 890 ÷ 30 × 9 = 7 743 ₽.
-		credit := bc.Price(cur, false) * int64(days) / int64(bc.Days(false))
+		creditPrice := bc.Price(cur, false)
+		discounted, err := queries.HasFirstStandardMonthPayment(ctx, db.HasFirstStandardMonthPaymentParams{
+			ShopID: shop.ID, PeriodStart: sub.PeriodStart, PeriodEnd: sub.PeriodEnd, Amount: firstStandardMonthKopecks,
+		})
+		if err != nil {
+			return planQuote{}, fmt.Errorf("check first month price: %w", err)
+		}
+		if discounted {
+			creditPrice -= max(0, bc.Price(string(db.ShopPlanStandard), false)-firstStandardMonthKopecks)
+		}
+		credit := creditPrice * int64(days) / int64(bc.Days(false))
 		q.Action, q.Kind, q.Days = "pay", "switch", days
 		q.AmountKopecks = roundRub(bc.Price(plan, true) - credit)
 		q.PeriodEnd = now.AddDate(0, 0, config.YearDays)
@@ -280,7 +292,7 @@ func (a *API) quotePlan(shop db.Shop, sub *db.Subscription, plan string, year bo
 		q.AmountKopecks = 100 // ЮKassa не принимает нулевой платёж
 	}
 	q.AmountRub = q.AmountKopecks / 100
-	return q, true
+	return q, nil
 }
 
 type subscribeRequest struct {
@@ -316,7 +328,11 @@ func (a *API) handleQuoteBilling(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, "load subscription", err)
 		return
 	}
-	q, _ := a.quotePlan(shop, sub, r.URL.Query().Get("plan"), year, time.Now())
+	q, err := a.quotePlan(r.Context(), a.Q, shop, sub, r.URL.Query().Get("plan"), year, time.Now())
+	if err != nil {
+		a.internalError(w, "quote plan", err)
+		return
+	}
 	if q.Action == "trial_active" {
 		writeTrialActive(w)
 		return
@@ -353,7 +369,11 @@ func (a *API) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, "load subscription", err)
 		return
 	}
-	q, _ := a.quotePlan(shop, sub, req.Plan, year, time.Now())
+	q, err := a.quotePlan(r.Context(), a.Q, shop, sub, req.Plan, year, time.Now())
+	if err != nil {
+		a.internalError(w, "quote plan", err)
+		return
+	}
 
 	switch q.Action {
 	case "trial_active":

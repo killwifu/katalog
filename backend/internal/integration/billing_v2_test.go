@@ -2,12 +2,15 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"katalog/backend/internal/billing"
+	"katalog/backend/internal/config"
 	"katalog/backend/internal/tasks"
 )
 
@@ -69,6 +72,60 @@ func ykAmount(t *testing.T, paymentID string) string {
 	}
 	t.Fatalf("payment %s not found in fake yookassa", paymentID)
 	return ""
+}
+
+func TestFirstStandardMonthOffer(t *testing.T) {
+	c := newClient(t)
+	registerUser(c)
+	shop := createShop(c)
+	other := createShop(c)
+
+	t.Setenv("BILLING_FIRST_STANDARD_MONTH_SHOP_ID", shop.ID)
+	original := env.app.Cfg.Billing
+	env.app.Cfg.Billing = config.Load().Billing
+	env.app.Cfg.Billing.ReceiptVATCode = original.ReceiptVATCode
+	t.Cleanup(func() { env.app.Cfg.Billing = original })
+
+	if q := getQuote(c, other.ID, "standard", "month"); q.AmountRub != 390 {
+		t.Fatalf("other store quote is %d ₽, want 390 ₽", q.AmountRub)
+	}
+	if q := getQuote(c, shop.ID, "standard", "year"); q.AmountRub != 3510 {
+		t.Fatalf("annual quote is %d ₽, want 3510 ₽", q.AmountRub)
+	}
+	if q := getQuote(c, shop.ID, "standard", "month"); q.AmountRub != 10 {
+		t.Fatalf("first month quote is %d ₽, want 10 ₽", q.AmountRub)
+	}
+
+	canceledID := subscribe(c, shop.ID, "standard", "month")
+	postWebhook(c, ykNotification("payment.canceled", env.yk.cancelByOurID(t, canceledID)), http.StatusOK)
+	paymentID := subscribe(c, shop.ID, "standard", "month")
+	if paymentID == canceledID {
+		t.Fatal("canceled payment must be replaced")
+	}
+	env.yk.mu.Lock()
+	raw := env.yk.requests[paymentID]
+	env.yk.mu.Unlock()
+	var request billing.CreatePaymentRequest
+	if err := json.Unmarshal(raw, &request); err != nil {
+		t.Fatalf("decode YooKassa request: %v", err)
+	}
+	if request.Amount.Value != "10.00" || request.Receipt == nil ||
+		len(request.Receipt.Items) != 1 || request.Receipt.Items[0].Amount != request.Amount {
+		t.Fatalf("payment and receipt must both be for 10 ₽: %+v", request)
+	}
+	payByOurID(c, paymentID)
+	if b := getBilling(c, shop.ID); b.Plan != "standard" || b.Subscription == nil || b.Subscription.AutoRenew {
+		t.Fatalf("after payment: %+v", b)
+	}
+	if q := getQuote(c, shop.ID, "standard", "year"); q.AmountRub != 3500 {
+		t.Fatalf("annual quote after discounted month: %+v, want 3500 ₽", q)
+	}
+
+	mustExec(t, "UPDATE shops SET plan = 'free', paid_until = NULL WHERE id = $1", shop.ID)
+	mustExec(t, "UPDATE subscriptions SET status = 'expired' WHERE shop_id = $1", shop.ID)
+	if q := getQuote(c, shop.ID, "standard", "month"); q.AmountRub != 390 {
+		t.Fatalf("next month is %d ₽, want 390 ₽", q.AmountRub)
+	}
 }
 
 // TestUpgradeProration: переход выше — доплата разницы за оставшиеся дни,

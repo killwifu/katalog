@@ -116,10 +116,11 @@ type BillingConfig struct {
 	// PeriodDays — длительность оплаченного месяца подписки (год — 365 дней).
 	PeriodDays int
 	// ЮKassa. Пустой YooKassaShopID = платежи выключены (subscribe вернёт 503).
-	YooKassaShopID    string
-	YooKassaSecretKey string
-	YooKassaAPIURL    string
-	ReceiptVATCode    int
+	YooKassaShopID           string
+	YooKassaSecretKey        string
+	YooKassaAPIURL           string
+	ReceiptVATCode           int
+	FirstStandardMonthShopID string
 	// ReturnURL — куда ЮKassa возвращает пользователя после оплаты.
 	ReturnURL string
 }
@@ -231,12 +232,13 @@ func Load() Config {
 					PriceKopecks: getenvInt64("PLAN_BUSINESS_PRICE_RUB", 1690) * 100,
 				},
 			},
-			PeriodDays:        int(getenvInt64("BILLING_PERIOD_DAYS", 30)),
-			YooKassaShopID:    os.Getenv("YOOKASSA_SHOP_ID"),
-			YooKassaSecretKey: os.Getenv("YOOKASSA_SECRET_KEY"),
-			YooKassaAPIURL:    getenv("YOOKASSA_API_URL", "https://api.yookassa.ru/v3"),
-			ReceiptVATCode:    int(getenvInt64("YOOKASSA_RECEIPT_VAT_CODE", 0)),
-			ReturnURL:         getenv("BILLING_RETURN_URL", "http://localhost/app/billing"),
+			PeriodDays:               int(getenvInt64("BILLING_PERIOD_DAYS", 30)),
+			YooKassaShopID:           os.Getenv("YOOKASSA_SHOP_ID"),
+			YooKassaSecretKey:        os.Getenv("YOOKASSA_SECRET_KEY"),
+			YooKassaAPIURL:           getenv("YOOKASSA_API_URL", "https://api.yookassa.ru/v3"),
+			ReceiptVATCode:           int(getenvInt64("YOOKASSA_RECEIPT_VAT_CODE", 0)),
+			FirstStandardMonthShopID: os.Getenv("BILLING_FIRST_STANDARD_MONTH_SHOP_ID"),
+			ReturnURL:                getenv("BILLING_RETURN_URL", "http://localhost/app/billing"),
 		},
 	}
 }

@@ -453,6 +453,33 @@ func (q *Queries) GetSubscriptionByShop(ctx context.Context, shopID uuid.UUID) (
 	return i, err
 }
 
+const hasFirstStandardMonthPayment = `-- name: HasFirstStandardMonthPayment :one
+SELECT EXISTS (
+    SELECT 1 FROM payments
+    WHERE shop_id = $1 AND period_start = $2 AND period_end = $3 AND amount = $4
+      AND plan = 'standard' AND period = 'month' AND kind = 'period' AND status = 'succeeded' AND NOT recurring
+)
+`
+
+type HasFirstStandardMonthPaymentParams struct {
+	ShopID      uuid.UUID          `json:"shop_id"`
+	PeriodStart pgtype.Timestamptz `json:"period_start"`
+	PeriodEnd   pgtype.Timestamptz `json:"period_end"`
+	Amount      int64              `json:"amount"`
+}
+
+func (q *Queries) HasFirstStandardMonthPayment(ctx context.Context, arg HasFirstStandardMonthPaymentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasFirstStandardMonthPayment,
+		arg.ShopID,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+		arg.Amount,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasOverlappingMonthlyOrAnnualPayment = `-- name: HasOverlappingMonthlyOrAnnualPayment :one
 SELECT EXISTS (
     SELECT 1 FROM payments p
