@@ -131,6 +131,13 @@ SELECT EXISTS (
         OR (NOT sqlc.arg(recurring)::boolean AND p.recurring AND p.period = 'month'))
 );
 
+-- name: HasFirstStandardMonthPayment :one
+SELECT EXISTS (
+    SELECT 1 FROM payments
+    WHERE shop_id = $1 AND period_start = $2 AND period_end = $3 AND amount = $4
+      AND plan = 'standard' AND period = 'month' AND kind = 'period' AND status = 'succeeded' AND NOT recurring
+);
+
 -- История платежей: новые сверху, незавершённые не показываются.
 -- name: ListPayments :many
 SELECT * FROM payments
