@@ -9,20 +9,20 @@ import (
 	"testing"
 	"time"
 
-	"katalog/backend/internal/mail"
+	"katalog/backend/internal/notification"
 )
 
-// captureMail — mail.Sender для тестов: складывает письма в память.
+// captureMail — notification.Sender для тестов: складывает письма в память.
 type captureMail struct {
 	mu   sync.Mutex
-	msgs []mail.Message
+	msgs []notification.Message
 }
 
 func newCaptureMail() *captureMail {
 	return &captureMail{}
 }
 
-func (c *captureMail) Send(_ context.Context, msg mail.Message) error {
+func (c *captureMail) Send(_ context.Context, msg notification.Message) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.msgs = append(c.msgs, msg)
@@ -31,7 +31,7 @@ func (c *captureMail) Send(_ context.Context, msg mail.Message) error {
 
 // waitEmail ждёт письмо адресату с подстрокой в теме (письма шлёт воркер
 // асинхронно через email:send).
-func waitEmail(t *testing.T, to, subjectPart string) mail.Message {
+func waitEmail(t *testing.T, to, subjectPart string) notification.Message {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
@@ -46,7 +46,7 @@ func waitEmail(t *testing.T, to, subjectPart string) mail.Message {
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Fatalf("email to %s with subject %q not received", to, subjectPart)
-	return mail.Message{}
+	return notification.Message{}
 }
 
 // makeAdmin повышает пользователя до роли admin напрямую в БД.

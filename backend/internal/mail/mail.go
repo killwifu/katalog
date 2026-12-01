@@ -1,4 +1,4 @@
-// Package mail — транзакционная почта: абстракция Sender и провайдеры.
+// Package mail — транзакционная почта: абстракция notification.Sender и провайдеры.
 // Письма отправляются асинхронно через asynq-задачу email:send (см. worker),
 // поэтому провайдер нужен только воркеру.
 package mail
@@ -14,23 +14,11 @@ import (
 	"strings"
 
 	"katalog/backend/internal/config"
+	"katalog/backend/internal/notification"
 )
 
-type Message struct {
-	To      string
-	Subject string
-	Text    string
-	// HTML — вёрстка письма; пусто = только text/plain. Text остаётся
-	// альтернативой для клиентов без HTML.
-	HTML string
-}
-
-type Sender interface {
-	Send(ctx context.Context, msg Message) error
-}
-
 // New — провайдер из конфига: SMTP, если задан хост, иначе лог (dev-режим).
-func New(cfg config.MailConfig, log *slog.Logger) Sender {
+func New(cfg config.MailConfig, log *slog.Logger) notification.Sender {
 	if cfg.SMTPHost == "" {
 		return &LogSender{Log: log}
 	}
@@ -42,7 +30,7 @@ type SMTPSender struct {
 	cfg config.MailConfig
 }
 
-func (s *SMTPSender) Send(_ context.Context, msg Message) error {
+func (s *SMTPSender) Send(_ context.Context, msg notification.Message) error {
 	var auth smtp.Auth
 	if s.cfg.SMTPUser != "" {
 		auth = smtp.PlainAuth("", s.cfg.SMTPUser, s.cfg.SMTPPass, s.cfg.SMTPHost)
@@ -62,7 +50,7 @@ const mimeBoundary = "=_katalog_alt_boundary"
 // buildRFC822 собирает письмо в UTF-8: text/plain или, если есть HTML,
 // multipart/alternative (сначала текст, потом HTML — клиент берёт последнюю
 // часть, которую умеет показать). from — уже готовый заголовок «Имя <адрес>».
-func buildRFC822(from string, msg Message) []byte {
+func buildRFC822(from string, msg notification.Message) []byte {
 	var b strings.Builder
 	b.WriteString("From: " + from + "\r\n")
 	b.WriteString("To: " + msg.To + "\r\n")
@@ -97,7 +85,7 @@ type LogSender struct {
 	Log *slog.Logger
 }
 
-func (l *LogSender) Send(_ context.Context, msg Message) error {
+func (l *LogSender) Send(_ context.Context, msg notification.Message) error {
 	// HTML в лог не пишем целиком — по тексту видно содержание и ссылки.
 	l.Log.Info("email (log sender)", "to", msg.To, "subject", msg.Subject, "text", msg.Text, "html_bytes", len(msg.HTML))
 	return nil

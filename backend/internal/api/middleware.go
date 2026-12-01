@@ -2,17 +2,13 @@ package api
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
-	"katalog/backend/internal/auth"
-	"katalog/backend/internal/db"
+	"katalog/backend/internal/application/catalog"
 )
 
 type ctxKey int
@@ -27,27 +23,22 @@ func userID(r *http.Request) uuid.UUID {
 	return id
 }
 
-func shopFromCtx(r *http.Request) db.Shop {
-	shop, _ := r.Context().Value(ctxShop).(db.Shop)
+func shopFromCtx(r *http.Request) catalog.Shop {
+	shop, _ := r.Context().Value(ctxShop).(catalog.Shop)
 	return shop
 }
 
 // requireAuth достаёт сессию из httpOnly cookie и кладёт userID в контекст.
 func (a *API) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(auth.SessionCookie)
+		cookie, err := r.Cookie(sessionCookie)
 		if err != nil {
 			apiError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
 			return
 		}
-		uid, err := a.Sessions.Get(r.Context(), cookie.Value)
-		if errors.Is(err, auth.ErrNoSession) {
-			apiError(w, http.StatusUnauthorized, "unauthorized", "session expired")
-			return
-		}
+		uid, err := a.Identity.Authenticate(r.Context(), cookie.Value)
 		if err != nil {
-			a.Log.Error("session lookup failed", "error", err)
-			apiError(w, http.StatusInternalServerError, "internal", "internal error")
+			a.writeProblem(w, "session lookup", err)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxUserID, uid)))
@@ -63,17 +54,9 @@ func (a *API) requireShop(next http.Handler) http.Handler {
 			apiError(w, http.StatusNotFound, "not_found", "shop not found")
 			return
 		}
-		shop, err := a.Q.GetShopForOwner(r.Context(), db.GetShopForOwnerParams{
-			ID:      shopID,
-			OwnerID: userID(r),
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			apiError(w, http.StatusNotFound, "not_found", "shop not found")
-			return
-		}
+		shop, err := a.Shops.Owned(r.Context(), shopID, userID(r))
 		if err != nil {
-			a.Log.Error("load shop failed", "error", err)
-			apiError(w, http.StatusInternalServerError, "internal", "internal error")
+			a.writeProblem(w, "load shop", err)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxShop, shop)))
@@ -84,14 +67,8 @@ func (a *API) requireShop(next http.Handler) http.Handler {
 // чтобы не раскрывать существование админ-зоны.
 func (a *API) requireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, err := a.Q.GetUserByID(r.Context(), userID(r))
-		if err != nil {
-			a.Log.Error("load user for admin check failed", "error", err)
-			apiError(w, http.StatusInternalServerError, "internal", "internal error")
-			return
-		}
-		if user.Role != db.UserRoleAdmin {
-			apiError(w, http.StatusNotFound, "not_found", "not found")
+		if err := a.Identity.RequireAdmin(r.Context(), userID(r)); err != nil {
+			a.writeProblem(w, "load user for admin check", err)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -102,16 +79,12 @@ func (a *API) requireAdmin(next http.Handler) http.Handler {
 func (a *API) rateLimit(name string, limit int64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			key := fmt.Sprintf("rl:%s:%s:%d", name, clientIP(r), time.Now().Unix()/60)
-			n, err := a.RDB.Incr(r.Context(), key).Result()
+			n, err := a.RateLimits.Increment(r.Context(), name, clientIP(r), time.Now())
 			if err != nil {
 				// Redis недоступен — пропускаем, а не блокируем весь auth.
 				a.Log.Error("rate limit incr failed", "error", err)
 				next.ServeHTTP(w, r)
 				return
-			}
-			if n == 1 {
-				a.RDB.Expire(r.Context(), key, time.Minute)
 			}
 			if n > limit {
 				apiError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, slow down")

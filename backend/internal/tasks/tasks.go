@@ -41,9 +41,6 @@ func NewShopLogo(shopID, logoID uuid.UUID) (*asynq.Task, error) {
 	return asynq.NewTask(TypeShopLogo, payload, asynq.MaxRetry(3), asynq.Timeout(2*time.Minute)), nil
 }
 
-// LogoFailKey — Redis-метка «логотип не обработан» (кабинет опрашивает статус).
-func LogoFailKey(logoID uuid.UUID) string { return "logofail:" + logoID.String() }
-
 // StatsDigestPayload — месяц дайджеста в формате YYYY-MM (UTC).
 // Пустой = прошлый календарный месяц (для запуска по cron 1-го числа).
 type StatsDigestPayload struct {

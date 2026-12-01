@@ -1,13 +1,8 @@
 package api
 
 import (
+	"katalog/backend/internal/domain"
 	"net/http"
-	"time"
-
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
-
-	"katalog/backend/internal/db"
 )
 
 // Дашборд продавца: агрегаты из daily_stats (просмотры/уникальные — по
@@ -60,176 +55,58 @@ type statsTopPhoto struct {
 	ThumbURL   string `json:"thumb_url,omitempty"`
 }
 
-// statsMaxBack — насколько назад можно спросить «свой период»: в кабинете
-// доступны последние 30 дней, плюс столько же на сравнение с прошлым
-// отрезком той же длины.
-const statsMaxBack = 62
-
-// handleShopStats — GET /shops/{shopID}/stats?days=N или ?from=&to=
-// (YYYY-MM-DD, включительно; «Свой период» макета 19).
 func (a *API) handleShopStats(w http.ResponseWriter, r *http.Request) {
 	shop := shopFromCtx(r)
-	if !requirePaidPlan(w, shop, "analytics_plan_required", "analytics is not available on the free plan") {
-		return
-	}
-	days := queryInt(r, "days", 30, 1, 365)
-
-	now := time.Now().UTC()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	from, to := today.AddDate(0, 0, -days+1), today
-	if qf, qt := r.URL.Query().Get("from"), r.URL.Query().Get("to"); qf != "" || qt != "" {
-		f, err1 := time.Parse("2006-01-02", qf)
-		t, err2 := time.Parse("2006-01-02", qt)
-		if err1 != nil || err2 != nil || t.Before(f) || t.After(today) || f.Before(today.AddDate(0, 0, -statsMaxBack)) {
-			apiError(w, http.StatusBadRequest, "invalid_period", "from/to must be dates within the last 62 days, from <= to")
-			return
-		}
-		from, to = f, t
-		days = int(to.Sub(from).Hours()/24) + 1
-	}
-	fromDate := pgtype.Date{Time: from, Valid: true}
-	toDate := pgtype.Date{Time: to, Valid: true}
-	fromTs := pgtype.Timestamptz{Time: from, Valid: true}
-	// Клики — до конца последнего дня периода (для сегодняшнего — до «сейчас»).
-	end := to.AddDate(0, 0, 1)
-	if end.After(now) {
-		end = now.Add(time.Second)
-	}
-	nowTs := pgtype.Timestamptz{Time: end, Valid: true}
-
-	resp := statsResponse{Days: days, From: from.Format("2006-01-02"), To: to.Format("2006-01-02")}
-
-	totals, err := a.Q.GetShopStatsTotals(r.Context(), db.GetShopStatsTotalsParams{
-		ShopID: shop.ID,
-		Date:   fromDate,
-		Date_2: toDate,
-	})
+	q := r.URL.Query()
+	data, err := a.Analytics.Shop(r.Context(), shop.ID, shop.Plan, queryInt(r, "days", 30, 1, 365), q.Get("from"), q.Get("to"))
 	if err != nil {
-		a.internalError(w, "stats totals", err)
+		a.writeProblem(w, "shop analytics", err)
 		return
 	}
-	resp.Totals.Views = totals.Views
-	resp.Totals.UniqueVisitors = totals.UniqueVisitors
-
-	daily, err := a.Q.GetShopStatsDaily(r.Context(), db.GetShopStatsDailyParams{
-		ShopID: shop.ID,
-		Date:   fromDate,
-		Date_2: toDate,
-	})
-	if err != nil {
-		a.internalError(w, "stats daily", err)
-		return
-	}
-	resp.Daily = make([]statsDailyPoint, 0, len(daily))
-	for _, d := range daily {
+	resp := statsResponse{Days: data.Days, From: data.From.Format("2006-01-02"), To: data.To.Format("2006-01-02")}
+	resp.Totals.Views, resp.Totals.UniqueVisitors, resp.Totals.LeadClicks = data.Totals.Views, data.Totals.UniqueVisitors, data.Totals.LeadClicks
+	resp.Daily = make([]statsDailyPoint, 0, len(data.Daily))
+	for _, day := range data.Daily {
 		resp.Daily = append(resp.Daily, statsDailyPoint{
-			Date:           d.Date.Time.Format("2006-01-02"),
-			Views:          d.Views,
-			UniqueVisitors: d.UniqueVisitors,
-			LeadClicks:     d.LeadClicks,
+			Date: day.Date.Format("2006-01-02"), Views: day.Views, UniqueVisitors: day.UniqueVisitors, LeadClicks: day.LeadClicks,
 		})
 	}
-
-	channels, err := a.Q.GetShopLeadsByChannel(r.Context(), db.GetShopLeadsByChannelParams{
-		ShopID:      shop.ID,
-		CreatedAt:   fromTs,
-		CreatedAt_2: nowTs,
-	})
-	if err != nil {
-		a.internalError(w, "stats channels", err)
-		return
+	resp.Channels = make([]statsChannel, 0, len(data.Channels))
+	for _, item := range data.Channels {
+		resp.Channels = append(resp.Channels, statsChannel(item))
 	}
-	resp.Channels = make([]statsChannel, 0, len(channels))
-	for _, c := range channels {
-		resp.Channels = append(resp.Channels, statsChannel{Channel: string(c.Channel), Clicks: c.Clicks})
-		resp.Totals.LeadClicks += c.Clicks
-	}
-
-	viewed, err := a.Q.CountAlbumsViewedWeek(r.Context(), shop.ID)
-	if err != nil {
-		a.internalError(w, "stats albums viewed", err)
-		return
-	}
-	resp.AlbumsViewedWeek = viewed
-
-	albums, err := a.Q.GetShopTopAlbums(r.Context(), db.GetShopTopAlbumsParams{
-		ShopID:      shop.ID,
-		Date:        fromDate,
-		Date_2:      toDate,
-		CreatedAt:   fromTs,
-		CreatedAt_2: nowTs,
-	})
-	if err != nil {
-		a.internalError(w, "stats top albums", err)
-		return
-	}
-	resp.TopAlbums = make([]statsTopAlbum, 0, len(albums))
-	for _, al := range albums {
+	resp.AlbumsViewedWeek = data.AlbumsViewedWeek
+	resp.TopAlbums = make([]statsTopAlbum, 0, len(data.TopAlbums))
+	for _, album := range data.TopAlbums {
 		resp.TopAlbums = append(resp.TopAlbums, statsTopAlbum{
-			AlbumID: al.AlbumID.UUID.String(),
-			Title:   al.Title,
-			Views:   al.Views,
-			Clicks:  al.Clicks,
+			AlbumID: album.AlbumID.String(), Title: album.Title, Views: album.Views, Clicks: album.Clicks,
 		})
 	}
-
-	photos, err := a.Q.GetShopTopPhotos(r.Context(), db.GetShopTopPhotosParams{
-		ShopID:      shop.ID,
-		CreatedAt:   fromTs,
-		CreatedAt_2: nowTs,
-	})
-	if err != nil {
-		a.internalError(w, "stats top photos", err)
-		return
-	}
-	resp.TopPhotos = make([]statsTopPhoto, 0, len(photos))
-	for _, p := range photos {
-		tp := statsTopPhoto{
-			PhotoID:    p.PhotoID.UUID.String(),
-			Caption:    p.Caption,
-			AlbumTitle: p.AlbumTitle,
-			Clicks:     p.Clicks,
+	resp.TopPhotos = make([]statsTopPhoto, 0, len(data.TopPhotos))
+	for _, photo := range data.TopPhotos {
+		item := statsTopPhoto{
+			PhotoID: photo.PhotoID.String(), Caption: photo.Caption, AlbumTitle: photo.AlbumTitle, Clicks: photo.Clicks,
 		}
-		if p.Status == db.PhotoStatusReady {
-			tp.ThumbURL = a.mediaURLs(shop.MediaRev, shop.ID, p.PhotoID.UUID)["small"]
+		if photo.Status == domain.PhotoReady {
+			item.ThumbURL = a.mediaURLs(shop.MediaRev, shop.ID, photo.PhotoID)["small"]
 		}
-		resp.TopPhotos = append(resp.TopPhotos, tp)
+		resp.TopPhotos = append(resp.TopPhotos, item)
 	}
-
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// handleAlbumStats — показатели альбома для его страницы в кабинете:
-// просмотры за 7 дней (и за предыдущие 7 — для сравнения) и переходы
-// в мессенджер с его фотографий.
 func (a *API) handleAlbumStats(w http.ResponseWriter, r *http.Request) {
 	album, ok := a.albumFromURL(w, r)
 	if !ok {
 		return
 	}
 	shop := shopFromCtx(r)
-	if !requirePaidPlan(w, shop, "analytics_plan_required", "analytics is not available on the free plan") {
-		return
-	}
-	views, err := a.Q.GetAlbumWeekViews(r.Context(), db.GetAlbumWeekViewsParams{
-		ShopID:  shop.ID,
-		AlbumID: uuid.NullUUID{UUID: album.ID, Valid: true},
-	})
+	data, err := a.Analytics.Album(r.Context(), shop.ID, album.ID, shop.Plan)
 	if err != nil {
-		a.internalError(w, "album views", err)
-		return
-	}
-	clicks, err := a.Q.CountAlbumLeadClicks(r.Context(), db.CountAlbumLeadClicksParams{
-		ShopID:  shop.ID,
-		AlbumID: album.ID,
-	})
-	if err != nil {
-		a.internalError(w, "album lead clicks", err)
+		a.writeProblem(w, "album analytics", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"views_week":      views.Week,
-		"views_prev_week": views.PrevWeek,
-		"lead_clicks":     clicks,
+		"views_week": data.Week, "views_prev_week": data.PrevWeek, "lead_clicks": data.LeadClicks,
 	})
 }

@@ -15,14 +15,13 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"katalog/backend/internal/billing"
+	"katalog/backend/internal/bootstrap/jobworker"
 	"katalog/backend/internal/config"
-	"katalog/backend/internal/db"
 	"katalog/backend/internal/errreport"
 	"katalog/backend/internal/mail"
 	"katalog/backend/internal/revalidate"
 	"katalog/backend/internal/storage"
 	"katalog/backend/internal/tasks"
-	"katalog/backend/internal/worker"
 )
 
 func main() {
@@ -63,22 +62,17 @@ func run(logger *slog.Logger) error {
 	defer func() { _ = rdb.Close() }()
 
 	redisOpt := asynq.RedisClientOpt{Addr: cfg.RedisAddr}
-	processor := &worker.Processor{
-		Q:          db.New(pool),
-		Pool:       pool,
-		Store:      store,
-		RDB:        rdb,
-		Revalidate: revalidate.New(cfg.StorefrontURL, cfg.RevalidateSecret, logger),
-		Billing:    billing.New(cfg.Billing.YooKassaAPIURL, cfg.Billing.YooKassaShopID, cfg.Billing.YooKassaSecretKey),
-		Cfg:        cfg,
-		Mail:       mail.New(cfg.Mail, logger),
-		Log:        logger,
-	}
+	processor := jobworker.Dependencies{
+		Postgres: pool, Redis: rdb, Storage: store,
+		Notifier: revalidate.New(cfg.StorefrontURL, cfg.RevalidateSecret, logger),
+		Payments: billing.New(cfg.Billing.YooKassaAPIURL, cfg.Billing.YooKassaShopID, cfg.Billing.YooKassaSecretKey),
+		Mail:     mail.New(cfg.Mail, logger), Log: logger,
+	}.Build(cfg)
 
 	// Разовая команда: `worker strip-exif` вычищает EXIF/XMP из уже
 	// сохранённых деривативов (до фикса libvips 8.16 оставляла в них GPS).
 	if len(os.Args) > 1 && os.Args[1] == "strip-exif" {
-		return processor.StripDerivativeMetadata(context.Background())
+		return processor.Jobs.StripDerivativeMetadata(context.Background())
 	}
 
 	// Health + метрика глубины очереди для docker healthcheck / мониторинга.
@@ -97,19 +91,7 @@ func run(logger *slog.Logger) error {
 	})
 
 	mux := asynq.NewServeMux()
-	mux.HandleFunc(tasks.TypePhotoProcess, processor.HandlePhotoProcess)
-	mux.HandleFunc(tasks.TypeAlbumRewatermark, processor.HandleAlbumRewatermark)
-	mux.HandleFunc(tasks.TypeShopLogo, processor.HandleShopLogo)
-	mux.HandleFunc(tasks.TypeStatsAggregate, processor.HandleStatsAggregate)
-	mux.HandleFunc(tasks.TypeBillingLifecycle, processor.HandleBillingLifecycle)
-	mux.HandleFunc(tasks.TypeBillingRenew, processor.HandleBillingRenew)
-	mux.HandleFunc(tasks.TypeBillingReconcile, processor.HandleBillingReconcile)
-	mux.HandleFunc(tasks.TypeEmailSend, processor.HandleEmailSend)
-	mux.HandleFunc(tasks.TypeStatsDigest, processor.HandleStatsDigest)
-	mux.HandleFunc(tasks.TypeTrafficAlert, processor.HandleTrafficAlert)
-	mux.HandleFunc(tasks.TypeUploadsCleanup, processor.HandleUploadsCleanup)
-	mux.HandleFunc(tasks.TypeRetentionPurge, processor.HandleRetentionPurge)
-	mux.HandleFunc(tasks.TypeStoragePurge, processor.HandleStoragePurge)
+	processor.Register(mux)
 
 	// Ночная агрегация просмотров/лидов в daily_stats (00:30 UTC за вчера).
 	scheduler := asynq.NewScheduler(redisOpt, &asynq.SchedulerOpts{Logger: asynqLogger{logger}})

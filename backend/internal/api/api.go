@@ -3,6 +3,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,33 +12,40 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	sentryhttp "github.com/getsentry/sentry-go/http"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/hibiken/asynq"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 
-	"katalog/backend/internal/auth"
-	"katalog/backend/internal/billing"
+	"katalog/backend/internal/application/billing"
+	"katalog/backend/internal/application/catalog"
+	"katalog/backend/internal/application/identity"
+	"katalog/backend/internal/application/moderation"
+	"katalog/backend/internal/application/storefront"
+	"katalog/backend/internal/application/uploads"
 	"katalog/backend/internal/config"
-	"katalog/backend/internal/db"
-	"katalog/backend/internal/revalidate"
-	"katalog/backend/internal/storage"
 )
 
 type API struct {
-	Q *db.Queries
-	// Pool — для транзакций.
-	Pool       *pgxpool.Pool
-	Sessions   *auth.Sessions
-	Tokens     *auth.Tokens
-	RDB        *redis.Client
-	Store      *storage.Client
-	Tasks      *asynq.Client
-	Revalidate *revalidate.Notifier
-	Billing    *billing.Client
+	Analytics    *catalog.Analytics
+	Moderation   *moderation.Service
+	Identity     *identity.Service
+	Shops        *catalog.Shops
+	Trash        *catalog.Trash
+	Storefront   *storefront.Service
+	Photos       *catalog.Photos
+	Albums       *catalog.Albums
+	Categories   *catalog.Categories
+	Navigation   *catalog.Navigation
+	Uploads      *uploads.Service
+	Logos        *uploads.Logos
+	PingPostgres func(context.Context) error
+	PingRedis    func(context.Context) error
+	RateLimits   interface {
+		Increment(context.Context, string, string, time.Time) (int64, error)
+	}
+	Billing *billing.Service
 	// PublicLatency — гистограмма латентности публичных запросов для /metrics.
 	PublicLatency *Histogram
 	Cfg           config.Config

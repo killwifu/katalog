@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"katalog/backend/internal/billing"
+	"katalog/backend/internal/payment"
 	"katalog/backend/internal/tasks"
 )
 
@@ -24,7 +25,7 @@ import (
 type fakeYooKassa struct {
 	mu               sync.Mutex
 	seq              int
-	payments         map[string]*billing.Payment
+	payments         map[string]*payment.Payment
 	keys             map[string]string
 	requests         map[string][]byte
 	rejectNextCreate bool
@@ -35,7 +36,7 @@ type fakeYooKassa struct {
 
 func newFakeYooKassa() *fakeYooKassa {
 	f := &fakeYooKassa{
-		payments: map[string]*billing.Payment{},
+		payments: map[string]*payment.Payment{},
 		keys:     map[string]string{},
 		requests: map[string][]byte{},
 	}
@@ -74,27 +75,27 @@ func (f *fakeYooKassa) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.seq++
-		p := &billing.Payment{
+		p := &payment.Payment{
 			ID:       fmt.Sprintf("yk-%d", f.seq),
-			Status:   billing.StatusPending,
+			Status:   payment.StatusPending,
 			Amount:   req.Amount,
 			Metadata: req.Metadata,
 		}
 		if req.PaymentMethodID != "" {
 			// Автосписание по сохранённому способу оплаты проходит сразу,
 			// кроме карты «pm-fail…» — по ней банк отказывает.
-			p.Status = billing.StatusSucceeded
+			p.Status = payment.StatusSucceeded
 			if strings.HasPrefix(req.PaymentMethodID, "pm-fail") {
-				p.Status = billing.StatusCanceled
+				p.Status = payment.StatusCanceled
 			}
-			p.PaymentMethod = &billing.PaymentMethod{ID: req.PaymentMethodID, Saved: true}
+			p.PaymentMethod = &payment.PaymentMethod{ID: req.PaymentMethodID, Saved: true}
 		} else {
-			p.Confirmation = &billing.Confirmation{
+			p.Confirmation = &payment.Confirmation{
 				Type:            "redirect",
 				ConfirmationURL: "https://yookassa.test/confirm/" + p.ID,
 			}
 			if req.SavePaymentMethod {
-				p.PaymentMethod = &billing.PaymentMethod{ID: "pm-" + p.ID, Saved: false}
+				p.PaymentMethod = &payment.PaymentMethod{ID: "pm-" + p.ID, Saved: false}
 			}
 		}
 		f.payments[p.ID] = p
@@ -126,13 +127,13 @@ func writeFakeJSON(w http.ResponseWriter, v any) {
 
 // succeedByOurID «оплачивает» pending-платёж, найденный по metadata
 // payment_id (id нашей записи payments), и сохраняет способ оплаты.
-func (f *fakeYooKassa) succeedByOurID(t *testing.T, ourPaymentID string) *billing.Payment {
+func (f *fakeYooKassa) succeedByOurID(t *testing.T, ourPaymentID string) *payment.Payment {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, p := range f.payments {
 		if p.Metadata["payment_id"] == ourPaymentID {
-			p.Status = billing.StatusSucceeded
+			p.Status = payment.StatusSucceeded
 			if p.PaymentMethod != nil {
 				p.PaymentMethod.Saved = true
 			}
@@ -143,7 +144,7 @@ func (f *fakeYooKassa) succeedByOurID(t *testing.T, ourPaymentID string) *billin
 	return nil
 }
 
-func (f *fakeYooKassa) get(t *testing.T, id string) *billing.Payment {
+func (f *fakeYooKassa) get(t *testing.T, id string) *payment.Payment {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -155,7 +156,7 @@ func (f *fakeYooKassa) get(t *testing.T, id string) *billing.Payment {
 }
 
 // notification — тело вебхука ЮKassa для платежа.
-func ykNotification(event string, p *billing.Payment) map[string]any {
+func ykNotification(event string, p *payment.Payment) map[string]any {
 	return map[string]any{
 		"type":   "notification",
 		"event":  event,
@@ -240,13 +241,13 @@ func TestSubscribeAndWebhook(t *testing.T) {
 	request := bytes.Clone(env.yk.requests[sub.PaymentID])
 	env.yk.mu.Unlock()
 	var fiscal struct {
-		Amount  billing.Amount `json:"amount"`
+		Amount  payment.Amount `json:"amount"`
 		Receipt *struct {
 			Customer struct {
 				Email string `json:"email"`
 			} `json:"customer"`
 			Items []struct {
-				Amount         billing.Amount `json:"amount"`
+				Amount         payment.Amount `json:"amount"`
 				Quantity       int            `json:"quantity"`
 				VATCode        int            `json:"vat_code"`
 				PaymentMode    string         `json:"payment_mode"`
@@ -326,10 +327,10 @@ func TestPendingCheckoutPreventsTrial(t *testing.T) {
 	}
 
 	env.yk.mu.Lock()
-	payment := env.yk.payments[env.yk.keys[ourID]]
-	payment.Status = billing.StatusCanceled
+	remote := env.yk.payments[env.yk.keys[ourID]]
+	remote.Status = payment.StatusCanceled
 	env.yk.mu.Unlock()
-	postWebhook(c, ykNotification("payment.canceled", payment), http.StatusOK)
+	postWebhook(c, ykNotification("payment.canceled", remote), http.StatusOK)
 	c.mustJSON("POST", trialPath, nil, http.StatusNoContent, nil)
 }
 
@@ -459,7 +460,7 @@ func TestRecurringRenewal(t *testing.T) {
 		t.Fatalf("recurring payment row: %v", err)
 	}
 	p := env.yk.get(t, providerID)
-	if p.Status != billing.StatusSucceeded || p.PaymentMethod == nil || p.PaymentMethod.ID != "pm-saved-1" {
+	if p.Status != payment.StatusSucceeded || p.PaymentMethod == nil || p.PaymentMethod.ID != "pm-saved-1" {
 		t.Fatalf("recurring yookassa payment: %+v", p)
 	}
 	if p.Amount.Value != "390.00" {
@@ -505,11 +506,11 @@ func TestWebhookCanceledPayment(t *testing.T) {
 
 	// Платёж отменён на стороне ЮKassa (пользователь не оплатил).
 	env.yk.mu.Lock()
-	var p *billing.Payment
+	var p *payment.Payment
 	for _, cand := range env.yk.payments {
 		if cand.Metadata["payment_id"] == sub.PaymentID {
 			p = cand
-			p.Status = billing.StatusCanceled
+			p.Status = payment.StatusCanceled
 		}
 	}
 	env.yk.mu.Unlock()
@@ -538,10 +539,10 @@ func TestWebhookUnknownPayment(t *testing.T) {
 	// Платёж существует в ЮKassa, но не зарегистрирован у нас.
 	env.yk.mu.Lock()
 	env.yk.seq++
-	ghost := &billing.Payment{
+	ghost := &payment.Payment{
 		ID:     fmt.Sprintf("yk-ghost-%d", env.yk.seq),
-		Status: billing.StatusSucceeded,
-		Amount: billing.Amount{Value: "390.00", Currency: "RUB"},
+		Status: payment.StatusSucceeded,
+		Amount: payment.Amount{Value: "390.00", Currency: "RUB"},
 	}
 	env.yk.payments[ghost.ID] = ghost
 	env.yk.mu.Unlock()
@@ -557,13 +558,13 @@ func mustExec(t *testing.T, sql string, args ...any) {
 }
 
 // cancelByOurID «отменяет» платёж в фейке по id нашей записи.
-func (f *fakeYooKassa) cancelByOurID(t *testing.T, ourPaymentID string) *billing.Payment {
+func (f *fakeYooKassa) cancelByOurID(t *testing.T, ourPaymentID string) *payment.Payment {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, p := range f.payments {
 		if p.Metadata["payment_id"] == ourPaymentID {
-			p.Status = billing.StatusCanceled
+			p.Status = payment.StatusCanceled
 			return p
 		}
 	}
@@ -883,7 +884,7 @@ func TestConcurrentRecurringRenewalForSamePeriod(t *testing.T) {
 	}
 }
 
-func startAmbiguousRenewal(c *client, shopID string) (string, *billing.Payment) {
+func startAmbiguousRenewal(c *client, shopID string) (string, *payment.Payment) {
 	c.t.Helper()
 	env.yk.mu.Lock()
 	env.yk.dropNextResponse = true
@@ -901,7 +902,7 @@ func startAmbiguousRenewal(c *client, shopID string) (string, *billing.Payment) 
 	providerID := env.yk.keys[paymentID]
 	env.yk.mu.Unlock()
 	remote := env.yk.get(c.t, providerID)
-	if remote.Status != billing.StatusSucceeded {
+	if remote.Status != payment.StatusSucceeded {
 		c.t.Fatalf("fake provider did not accept renewal: %s", remote.Status)
 	}
 	return paymentID, remote
@@ -991,7 +992,7 @@ func TestReconciliationMakesProgressPastPendingPaymentBatch(t *testing.T) {
 	env.yk.mu.Lock()
 	for n := 1; n <= 100; n++ {
 		id := fmt.Sprintf("waiting-batch-%d", n)
-		env.yk.payments[id] = &billing.Payment{ID: id, Status: billing.StatusPending}
+		env.yk.payments[id] = &payment.Payment{ID: id, Status: payment.StatusPending}
 	}
 	env.yk.mu.Unlock()
 
@@ -1193,7 +1194,7 @@ func TestPendingMonthlyRenewalBlocksAnnualCheckout(t *testing.T) {
 		t.Fatalf("annual quote must include the paid month: %+v", quote)
 	}
 	annual := subscribe(c, shop.ID, "pro", "year")
-	if amount := ykAmount(t, annual); amount != billing.FormatKopecks(quote.AmountRub*100) {
+	if amount := ykAmount(t, annual); amount != payment.FormatKopecks(quote.AmountRub*100) {
 		t.Fatalf("annual checkout ignored renewed monthly value: %s, quote %+v", amount, quote)
 	}
 	payByOurID(c, annual)

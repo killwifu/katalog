@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"katalog/backend/internal/postgres"
 )
 
 type client struct {
@@ -273,13 +273,7 @@ func makeJPEG(seed int) []byte {
 }
 
 func verifyEmail(dbURL, email string) {
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, dbURL)
-	if err != nil {
-		log.Fatalf("postgres: %v", err)
-	}
-	defer func() { _ = conn.Close(ctx) }()
-	if _, err := conn.Exec(ctx, `UPDATE users SET email_verified_at = now() WHERE email = $1`, email); err != nil {
+	if err := postgres.VerifySeedEmail(context.Background(), dbURL, email); err != nil {
 		log.Fatalf("подтвердить почту: %v", err)
 	}
 }

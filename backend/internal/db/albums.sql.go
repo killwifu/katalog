@@ -312,6 +312,15 @@ func (q *Queries) ListDeletedAlbums(ctx context.Context, shopID uuid.UUID) ([]Li
 	return items, nil
 }
 
+const lockAlbumRewatermarkSession = `-- name: LockAlbumRewatermarkSession :exec
+SELECT pg_advisory_lock($1::bigint)
+`
+
+func (q *Queries) LockAlbumRewatermarkSession(ctx context.Context, lockKey int64) error {
+	_, err := q.db.Exec(ctx, lockAlbumRewatermarkSession, lockKey)
+	return err
+}
+
 const purgeDeletedAlbums = `-- name: PurgeDeletedAlbums :execrows
 DELETE FROM albums
 WHERE shop_id = $1 AND deleted_at IS NOT NULL
@@ -529,6 +538,15 @@ func (q *Queries) SoftDeleteAlbumTreePhotos(ctx context.Context, arg SoftDeleteA
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const unlockAlbumRewatermarkSession = `-- name: UnlockAlbumRewatermarkSession :exec
+SELECT pg_advisory_unlock($1::bigint)
+`
+
+func (q *Queries) UnlockAlbumRewatermarkSession(ctx context.Context, lockKey int64) error {
+	_, err := q.db.Exec(ctx, unlockAlbumRewatermarkSession, lockKey)
+	return err
 }
 
 const updateAlbum = `-- name: UpdateAlbum :one

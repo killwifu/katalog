@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/hibiken/asynq"
 	"katalog/backend/internal/api"
-	"katalog/backend/internal/auth"
 	"katalog/backend/internal/db"
 	"katalog/backend/internal/storage"
 	"katalog/backend/internal/tasks"
+
+	"github.com/google/uuid"
+	"github.com/hibiken/asynq"
 )
 
 func pendingLogo(t *testing.T, c *client, shopID string) string {
@@ -125,8 +125,12 @@ func TestConfirmRecoversMissingQueueTask(t *testing.T) {
 	if err := brokenQueue.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cfg := env.processor.Cfg
-	brokenAPI := &api.API{Q: env.q, Pool: env.pool, Sessions: auth.NewSessions(env.rdb, cfg.SessionTTL), Tokens: auth.NewTokens(env.rdb), RDB: env.rdb, Store: env.store, Tasks: brokenQueue, Revalidate: env.processor.Revalidate, Cfg: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), PublicLatency: api.NewHistogram()}
+	brokenAPI := *env.app
+	uploadService := *env.app.Uploads
+	uploadService.Queue = tasks.Uploads{Client: brokenQueue}
+	uploadService.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	brokenAPI.Uploads = &uploadService
+	brokenAPI.PublicLatency = api.NewHistogram()
 	server := httptest.NewServer(brokenAPI.Router())
 	defer server.Close()
 	body, err := json.Marshal(map[string]any{"shop_id": shop.ID, "photo_ids": []string{pre.PhotoID}})

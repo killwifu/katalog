@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Бизнес-метрики в Prometheus text format (без client_golang — в проекте
@@ -72,24 +70,17 @@ func (a *API) measurePublic(next http.Handler) http.Handler {
 // handleMetrics — бизнес-метрики: загрузки за сегодня, активные магазины,
 // латентность публичного API. Глубина очереди — на /metrics воркера.
 func (a *API) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	uploads, err := a.Q.CountPhotosUploadedSince(r.Context(), pgtype.Timestamptz{Time: dayStart, Valid: true})
+	data, err := a.Analytics.Metrics(r.Context())
 	if err != nil {
-		a.internalError(w, "count uploads", err)
-		return
-	}
-	activeShops, err := a.Q.CountActiveShops(r.Context())
-	if err != nil {
-		a.internalError(w, "count active shops", err)
+		a.internalError(w, "platform metrics", err)
 		return
 	}
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	_, _ = fmt.Fprintf(w, "# HELP katalog_uploads_today Photos uploaded since UTC midnight\n")
-	_, _ = fmt.Fprintf(w, "katalog_uploads_today %d\n", uploads)
+	_, _ = fmt.Fprintf(w, "katalog_uploads_today %d\n", data.UploadsToday)
 	_, _ = fmt.Fprintf(w, "# HELP katalog_active_shops Shops with status=active\n")
-	_, _ = fmt.Fprintf(w, "katalog_active_shops %d\n", activeShops)
+	_, _ = fmt.Fprintf(w, "katalog_active_shops %d\n", data.ActiveShops)
 	_, _ = fmt.Fprintf(w, "# HELP katalog_public_request_seconds Public storefront API request latency\n")
 	_, _ = fmt.Fprintf(w, "# TYPE katalog_public_request_seconds histogram\n")
 	a.PublicLatency.writeTo(w, "katalog_public_request_seconds")

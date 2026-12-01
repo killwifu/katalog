@@ -88,3 +88,6 @@ const FailFileTooLarge = "file_too_large"
 
 // MaxOriginalBytes bounds original downloads even if a presigned PUT replaces the object.
 const MaxOriginalBytes = 10 << 20
+
+// LogoSize is the single storefront logo derivative.
+const LogoSize = 500

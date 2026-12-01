@@ -383,7 +383,7 @@ Addresses**: IP отправителя Sentry видит на своей сто�
 ## Структура
 
 ```
-backend/     Go: cmd/api, cmd/worker, internal/{api,worker,db,billing,mail,...}
+backend/     Go: cmd/{api,worker,seed}, internal/{domain,application,api,worker,bootstrap,...}
 frontend/
   cabinet/     Vite + React + TS + Tailwind + TanStack Router (раздаётся по /app/)
   storefront/  Next.js App Router: app/(marketing) — публичные страницы,
@@ -393,6 +393,12 @@ deploy/      docker-compose.yml, Caddyfile
 api/         openapi.yaml — источник правды для контрактов
 migrations/  goose-миграции (schema для sqlc)
 ```
+
+В `backend/internal/application` лежат сценарии и интерфейсы их зависимостей.
+`api` преобразует HTTP-запросы и ответы, `worker` разбирает сообщения asynq и
+определяет, какие ошибки повторять. Адаптеры Postgres, Redis, S3, почты и
+платёжного провайдера подключаются в `bootstrap`. Прямые импорты драйверов и
+транспорта из прикладного слоя проверяет `depguard` в `make lint`.
 
 Фоновые задачи воркера (asynq): обработка фото, отправка писем; по крону —
 агрегация статистики (00:30 UTC), биллинговый жизненный цикл (00:45),

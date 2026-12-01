@@ -7,7 +7,7 @@ import (
 
 // handleAdminOverview — сводка платформы одним запросом.
 func (a *API) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
-	row, err := a.Q.AdminPlatformOverview(r.Context())
+	row, err := a.Moderation.Overview(r.Context())
 	if err != nil {
 		a.internalError(w, "admin overview", err)
 		return
@@ -43,7 +43,7 @@ func (a *API) handleAdminListShops(w http.ResponseWriter, r *http.Request) {
 			limit = int32(n)
 		}
 	}
-	rows, err := a.Q.AdminListShops(r.Context(), limit)
+	rows, err := a.Moderation.ListShops(r.Context(), limit)
 	if err != nil {
 		a.internalError(w, "admin list shops", err)
 		return
@@ -54,9 +54,9 @@ func (a *API) handleAdminListShops(w http.ResponseWriter, r *http.Request) {
 			ID:           s.ID.String(),
 			Slug:         s.Slug,
 			Name:         s.Name,
-			Plan:         string(s.Plan),
-			Status:       string(s.Status),
-			BillingState: string(s.BillingState),
+			Plan:         s.Plan,
+			Status:       s.Status,
+			BillingState: s.BillingState,
 			StorageUsed:  s.StorageUsed,
 			Photos:       s.Photos,
 			Complaints:   s.Complaints,

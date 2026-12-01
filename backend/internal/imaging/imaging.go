@@ -26,26 +26,19 @@ const (
 // DerivativeSizes — деривативы (longest side, px). Покупателю уходят только они.
 var DerivativeSizes = imagingmeta.DerivativeSizes()
 
-// Код причины отказа. Хранится у фотографии и переводится в кабинете:
-// продавцу нужно понять, что чинить, а не читать английскую диагностику.
-type FailCode string
-
-const (
-	FailUnsupportedFormat FailCode = "unsupported_format"
-	FailCorrupt           FailCode = "corrupt"
-	FailTooLarge          FailCode = "too_large"
-	FailEmpty             FailCode = "empty"
+type (
+	FailCode        = imagingmeta.FailCode
+	ValidationError = imagingmeta.ValidationError
+	Result          = imagingmeta.Result
+	Watermark       = imagingmeta.Watermark
 )
 
-// ValidationError — постоянная ошибка контента: ретраи бессмысленны,
-// фото помечается failed. Reason — техническая диагностика для логов,
-// Code — то, по чему кабинет выбирает объяснение продавцу.
-type ValidationError struct {
-	Code   FailCode
-	Reason string
-}
-
-func (e *ValidationError) Error() string { return "imaging: " + e.Reason }
+const (
+	FailUnsupportedFormat = imagingmeta.FailUnsupportedFormat
+	FailCorrupt           = imagingmeta.FailCorrupt
+	FailTooLarge          = imagingmeta.FailTooLarge
+	FailEmpty             = imagingmeta.FailEmpty
+)
 
 // DetectFormat проверяет magic bytes. Разрешены только jpeg/png/webp/heic.
 // SVG и всё остальное — запрещено (см. CLAUDE.md).
@@ -81,30 +74,6 @@ func truncatedJPEG(data []byte) bool {
 		return true
 	}
 	return !bytes.Contains(data[sos+2:], []byte{0xFF, 0xD9})
-}
-
-type Result struct {
-	Width       int
-	Height      int
-	PHash       int64
-	Derivatives map[int][]byte // size px -> webp bytes
-}
-
-// Watermark — текстовая подпись поверх деривативов. Накладывается при
-// обработке, а не на лету: смена знака альбома перерисовывает его фото
-// отдельной задачей (worker.HandleAlbumRewatermark).
-//
-// Только текст. Логотип-картинка — отдельная загрузка файла и хранение,
-// заводить их ради одного тарифа рано.
-type Watermark struct {
-	Text    string
-	Opacity float64 // 0..1; 0 или пусто — знака нет
-	// Position — точки сетки 3×3 через запятую или «tile» — по всему кадру
-	// (imagingmeta.WatermarkCells). Пусто — правый нижний угол.
-	Position string
-	// Color — цвет подписи #RRGGBB (макет 17: белый, чёрный, серый или
-	// свой). Пусто — белый.
-	Color string
 }
 
 // watermarkColors — цвет подписи и контрастной тени к нему: под светлой

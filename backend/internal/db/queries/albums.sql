@@ -141,3 +141,9 @@ RETURNING *;
 -- Для воркера: знак альбома обрабатываемого фото.
 -- name: GetAlbumWatermark :one
 SELECT watermark FROM albums WHERE id = $1;
+
+-- name: LockAlbumRewatermarkSession :exec
+SELECT pg_advisory_lock(sqlc.arg(lock_key)::bigint);
+
+-- name: UnlockAlbumRewatermarkSession :exec
+SELECT pg_advisory_unlock(sqlc.arg(lock_key)::bigint);

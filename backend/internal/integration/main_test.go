@@ -31,13 +31,13 @@ import (
 	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
 
 	"katalog/backend/internal/api"
-	"katalog/backend/internal/auth"
 	"katalog/backend/internal/billing"
+	"katalog/backend/internal/bootstrap"
+	"katalog/backend/internal/bootstrap/jobworker"
 	"katalog/backend/internal/config"
 	"katalog/backend/internal/db"
 	"katalog/backend/internal/revalidate"
 	"katalog/backend/internal/storage"
-	"katalog/backend/internal/tasks"
 	"katalog/backend/internal/worker"
 )
 
@@ -232,20 +232,10 @@ func run(m *testing.M) int {
 			ReturnURL:      "http://localhost/app/billing",
 		},
 	}
-	app := &api.API{
-		Q:             env.q,
-		Pool:          env.pool,
-		Sessions:      auth.NewSessions(rdb, cfg.SessionTTL),
-		Tokens:        auth.NewTokens(rdb),
-		RDB:           rdb,
-		Store:         env.store,
-		Tasks:         asynqClient,
-		Revalidate:    notifier,
-		Billing:       ykClient,
-		PublicLatency: api.NewHistogram(),
-		Cfg:           cfg,
-		Log:           logger,
-	}
+	app := bootstrap.API{
+		Postgres: env.pool, Redis: rdb, Storage: env.store, Queue: asynqClient,
+		Notifier: notifier, Payments: ykClient, Log: logger,
+	}.Build(cfg)
 	env.app = app
 	env.srv = httptest.NewServer(app.Router())
 	defer env.srv.Close()
@@ -260,25 +250,12 @@ func run(m *testing.M) int {
 		Logger:      quietLogger{logger},
 	})
 	mux := asynq.NewServeMux()
-	processor := &worker.Processor{
-		Q:          env.q,
-		Pool:       env.pool,
-		Store:      env.store,
-		RDB:        rdb,
-		Revalidate: notifier,
-		Billing:    ykClient,
-		Cfg:        cfg,
-		Mail:       env.mail,
-		Log:        logger,
-	}
+	processor := jobworker.Dependencies{
+		Postgres: env.pool, Redis: rdb, Storage: env.store,
+		Notifier: notifier, Payments: ykClient, Mail: env.mail, Log: logger,
+	}.Build(cfg)
 	env.processor = processor
-	mux.HandleFunc(tasks.TypePhotoProcess, processor.HandlePhotoProcess)
-	mux.HandleFunc(tasks.TypeAlbumRewatermark, processor.HandleAlbumRewatermark)
-	mux.HandleFunc(tasks.TypeShopLogo, processor.HandleShopLogo)
-	mux.HandleFunc(tasks.TypeStatsAggregate, processor.HandleStatsAggregate)
-	mux.HandleFunc(tasks.TypeBillingReconcile, processor.HandleBillingReconcile)
-	mux.HandleFunc(tasks.TypeEmailSend, processor.HandleEmailSend)
-	mux.HandleFunc(tasks.TypeStoragePurge, processor.HandleStoragePurge)
+	processor.Register(mux)
 	if err := asynqSrv.Start(mux); err != nil {
 		log.Printf("start asynq server: %v", err)
 		return 1

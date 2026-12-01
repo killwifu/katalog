@@ -15,11 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
-	"katalog/backend/internal/api"
-	"katalog/backend/internal/auth"
 	"katalog/backend/internal/billing"
+	"katalog/backend/internal/bootstrap"
 	"katalog/backend/internal/config"
-	"katalog/backend/internal/db"
 	"katalog/backend/internal/errreport"
 	"katalog/backend/internal/revalidate"
 	"katalog/backend/internal/storage"
@@ -65,20 +63,12 @@ func run(logger *slog.Logger) error {
 	tasksClient := asynq.NewClient(asynq.RedisClientOpt{Addr: cfg.RedisAddr})
 	defer tasksClient.Close()
 
-	app := &api.API{
-		Q:             db.New(pool),
-		Pool:          pool,
-		Sessions:      auth.NewSessions(rdb, cfg.SessionTTL),
-		Tokens:        auth.NewTokens(rdb),
-		RDB:           rdb,
-		Store:         store,
-		Tasks:         tasksClient,
-		Revalidate:    revalidate.New(cfg.StorefrontURL, cfg.RevalidateSecret, logger),
-		Billing:       billing.New(cfg.Billing.YooKassaAPIURL, cfg.Billing.YooKassaShopID, cfg.Billing.YooKassaSecretKey),
-		PublicLatency: api.NewHistogram(),
-		Cfg:           cfg,
-		Log:           logger,
-	}
+	notifier := revalidate.New(cfg.StorefrontURL, cfg.RevalidateSecret, logger)
+	app := bootstrap.API{
+		Postgres: pool, Redis: rdb, Storage: store, Queue: tasksClient, Notifier: notifier,
+		Payments: billing.New(cfg.Billing.YooKassaAPIURL, cfg.Billing.YooKassaShopID, cfg.Billing.YooKassaSecretKey),
+		Log:      logger,
+	}.Build(cfg)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

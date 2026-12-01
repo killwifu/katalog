@@ -12,12 +12,12 @@ import (
 func (a *API) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	if err := a.Pool.Ping(ctx); err != nil {
+	if err := a.PingPostgres(ctx); err != nil {
 		a.Log.Error("healthz: postgres", "error", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "postgres unavailable"})
 		return
 	}
-	if err := a.RDB.Ping(ctx).Err(); err != nil {
+	if err := a.PingRedis(ctx); err != nil {
 		a.Log.Error("healthz: redis", "error", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "redis unavailable"})
 		return

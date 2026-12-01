@@ -125,8 +125,6 @@ func (c *Client) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
-var ErrOriginalTooLarge = errors.New("original exceeds file size limit")
-
 func (c *Client) Download(ctx context.Context, key string) ([]byte, error) {
 	obj, err := c.ops.GetObject(ctx, c.bucket, key, minio.GetObjectOptions{})
 	if err != nil {
@@ -138,7 +136,7 @@ func (c *Client) Download(ctx context.Context, key string) ([]byte, error) {
 		return nil, fmt.Errorf("read %s: %w", key, err)
 	}
 	if len(data) > imagingmeta.MaxOriginalBytes {
-		return nil, fmt.Errorf("read %s: %w", key, ErrOriginalTooLarge)
+		return nil, fmt.Errorf("read %s: %w", key, imagingmeta.ErrOriginalTooLarge)
 	}
 	return data, nil
 }

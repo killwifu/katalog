@@ -290,6 +290,16 @@ func (q *Queries) UpdateUserPhone(ctx context.Context, arg UpdateUserPhoneParams
 	return err
 }
 
+const verifySeedEmail = `-- name: VerifySeedEmail :exec
+UPDATE users SET email_verified_at = now() WHERE email = $1::citext
+`
+
+// Only the demo seed command verifies an address directly on a local stand.
+func (q *Queries) VerifySeedEmail(ctx context.Context, dollar_1 string) error {
+	_, err := q.db.Exec(ctx, verifySeedEmail, dollar_1)
+	return err
+}
+
 const verifyUserDropPassword = `-- name: VerifyUserDropPassword :exec
 UPDATE users
 SET email_verified_at = now(), password_hash = NULL, updated_at = now(), registration_consents = $2

@@ -65,3 +65,7 @@ WHERE id = $1;
 UPDATE users
 SET email = $2, email_verified_at = now(), updated_at = now()
 WHERE id = $1 AND password_hash IS NOT DISTINCT FROM sqlc.narg('expected_password_hash')::text;
+
+-- Only the demo seed command verifies an address directly on a local stand.
+-- name: VerifySeedEmail :exec
+UPDATE users SET email_verified_at = now() WHERE email = $1::citext;

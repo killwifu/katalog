@@ -7,9 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-
-	"katalog/backend/internal/db"
-	"katalog/backend/internal/storage"
 )
 
 // «Скачать все фото» со страницы альбома (макет 13 · меню «Ещё»).
@@ -21,9 +18,6 @@ import (
 // Архив собирается на лету и без сжатия: фотографии уже сжаты, а держать
 // альбом в памяти или на диске незачем.
 
-// downloadPageSize — сколько строк фото читать из базы за раз.
-const downloadPageSize = 500
-
 // handleAlbumDownload: с ?check=1 отвечает, сколько фото и байт попадёт в
 // архив (кабинет показывает «Готовим архив» и ловит отказ до начала
 // скачивания); без него — отдаёт сам zip.
@@ -34,63 +28,21 @@ func (a *API) handleAlbumDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	shop := shopFromCtx(r)
 
-	var photos []db.Photo
-	for offset := 0; ; offset += downloadPageSize {
-		page, err := a.Q.ListPhotosByAlbum(r.Context(), db.ListPhotosByAlbumParams{
-			AlbumID: album.ID,
-			ShopID:  shop.ID,
-			Limit:   downloadPageSize,
-			Offset:  int32(offset),
-		})
-		if err != nil {
-			a.internalError(w, "download: list photos", err)
-			return
-		}
-		for _, p := range page {
-			// В архив идут только обработанные фото: у остальных оригинал
-			// либо ещё не доехал, либо отвергнут проверкой.
-			if p.Status == db.PhotoStatusReady {
-				photos = append(photos, p)
-			}
-		}
-		if len(page) < downloadPageSize {
-			break
-		}
-	}
-	// ids — только выбранные фото («Выбрано: N · Скачать»). Порядок всё равно
-	// альбомный, а чужие или посторонние id просто ни с чем не совпадут.
-	if raw := r.URL.Query().Get("ids"); raw != "" {
-		want := make(map[string]struct{})
-		for _, id := range strings.Split(raw, ",") {
-			want[strings.TrimSpace(id)] = struct{}{}
-		}
-		picked := photos[:0]
-		for _, p := range photos {
-			if _, ok := want[p.ID.String()]; ok {
-				picked = append(picked, p)
-			}
-		}
-		photos = picked
-	}
-	if len(photos) == 0 {
-		apiError(w, http.StatusConflict, "album_empty", "album has no photos to download")
+	plan, err := a.Photos.PlanDownload(r.Context(), shop.ID, album.ID, r.URL.Query().Get("ids"))
+	if err != nil {
+		a.writeProblem(w, "download album", err)
 		return
 	}
-
 	if r.URL.Query().Get("check") != "" {
-		var total int64
-		for _, p := range photos {
-			total += p.OrigSize
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"photos": len(photos), "bytes": total})
+		writeJSON(w, http.StatusOK, map[string]any{"photos": len(plan.Photos), "bytes": plan.Bytes})
 		return
 	}
 
 	name := archiveName(album.Title)
 	// Одно выбранное фото уходит файлом, без архива (макет 13: «Одно
 	// выбранное фото скачивается сразу файлом»).
-	if len(photos) == 1 && r.URL.Query().Get("ids") != "" {
-		data, err := a.Store.Download(r.Context(), storage.OrigKey(shop.ID, photos[0].ID))
+	if len(plan.Photos) == 1 && plan.Selected {
+		data, err := a.Photos.DownloadOriginal(r.Context(), plan.Photos[0])
 		if err != nil {
 			a.internalError(w, "download original", err)
 			return
@@ -112,9 +64,9 @@ func (a *API) handleAlbumDownload(w http.ResponseWriter, r *http.Request) {
 
 	zw := zip.NewWriter(w)
 	defer func() { _ = zw.Close() }()
-	width := len(fmt.Sprint(len(photos)))
-	for i, p := range photos {
-		data, err := a.Store.Download(r.Context(), storage.OrigKey(shop.ID, p.ID))
+	width := len(fmt.Sprint(len(plan.Photos)))
+	for i, p := range plan.Photos {
+		data, err := a.Photos.DownloadOriginal(r.Context(), p)
 		if err != nil {
 			// Заголовки уже ушли — оборвать ответ нельзя сообщением. Пропускаем
 			// файл и пишем в лог: архив без одного снимка лучше обрыва на сотом.
@@ -126,8 +78,8 @@ func (a *API) handleAlbumDownload(w http.ResponseWriter, r *http.Request) {
 			Method: zip.Store,
 		}
 		// Без даты архиватор показывает 1980 год — ставим день загрузки.
-		if p.CreatedAt.Valid {
-			header.Modified = p.CreatedAt.Time
+		if p.CreatedAt != nil {
+			header.Modified = *p.CreatedAt
 		}
 		fw, err := zw.CreateHeader(header)
 		if err != nil {
