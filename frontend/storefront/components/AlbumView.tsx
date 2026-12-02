@@ -12,7 +12,7 @@ import { AlbumGrid } from './AlbumGrid'
 import { AlbumHead, type AlbumHeadProps } from './AlbumHead'
 import { ContactMenu } from './ContactMenu'
 import { EmptyState } from './EmptyState'
-import { LockedAlbum } from './LockedAlbum'
+import { LockedAlbumEntry } from './LockedAlbumEntry'
 import { PhotoGrid } from './PhotoGrid'
 import { ShopHeader } from './ShopHeader'
 import { TrackView } from './TrackView'
@@ -99,7 +99,7 @@ export function AlbumView({
       {header}
       {crumbs(album.title)}
       {album.locked ? (
-        <LockedAlbum
+        <LockedAlbumEntry
           slug={shop.slug}
           albumId={album.id}
           albumSlug={album.slug}
