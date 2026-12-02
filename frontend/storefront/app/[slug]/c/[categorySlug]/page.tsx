@@ -87,7 +87,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
 
       <div className="cathead cathead--all">
         <h2>{category.title}</h2>
-        <span>
+        <span className={list.length === 0 ? 'sfcat__empty-count' : undefined}>
           {list.length} {albumsWord(list.length)}
         </span>
         {list.length > 0 && (

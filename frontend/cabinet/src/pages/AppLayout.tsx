@@ -136,13 +136,12 @@ export function AppLayout() {
   // «Лимит объёма почти исчерпан»).
   const photos = billing.data?.usage.photos
   const maxPhotos = shop.max_photos
-  const usedPct = maxPhotos > 0 && photos !== undefined ? Math.min(100, (photos / maxPhotos) * 100) : 0
-  const storagePct = shop.storage_max > 0 ? Math.min(100, (shop.storage_used / shop.storage_max) * 100) : 0
+  const usedPct = maxPhotos > 0 && photos !== undefined ? (photos / maxPhotos) * 100 : 0
+  const storagePct = shop.storage_max > 0 ? (shop.storage_used / shop.storage_max) * 100 : 0
   const byStorage = storagePct >= 90 && storagePct > usedPct
   const worst = Math.max(storagePct, usedPct)
   const level: 'ok' | 'warn' | 'full' = worst >= 100 ? 'full' : worst >= 90 ? 'warn' : 'ok'
-  // Фото больше лимита (тариф закончился, аккаунт на Бесплатном) — строка красная.
-  const over = photos !== undefined && photos > maxPhotos
+  const over = worst > 100
   // «37,2 из 40 ГБ»: целое без «,0».
   const gb = (bytes: number) => {
     const v = Math.round((bytes / 1024 ** 3) * 10) / 10
@@ -177,7 +176,7 @@ export function AppLayout() {
           <div className={`side__usage ${level === 'ok' ? '' : `side__usage--${level}`} ${over ? 'side__usage--over' : ''}`}>
             <p>Использовано</p>
             <div className={`prog mt-2 ${level === 'ok' ? '' : `prog--${level}`}`} aria-hidden="true">
-              <span style={{ width: `${byStorage ? storagePct : usedPct}%` }} />
+              <span style={{ width: `${Math.min(100, worst)}%` }} />
             </div>
             {/* Лимит считается и по фото, и по объёму — показываем тот, что
                 кончится раньше (макет 09 · «Лимит объёма почти исчерпан»). */}

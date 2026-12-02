@@ -27,6 +27,7 @@ func TestValidateSlug(t *testing.T) {
 		{name: "reserved app", slug: "app", wantOK: false},
 		{name: "reserved media", slug: "media", wantOK: false},
 		{name: "reserved pricing", slug: "pricing", wantOK: false},
+		{name: "reserved faq", slug: "faq", wantOK: false},
 		{name: "reserved updates", slug: "updates", wantOK: false},
 		{name: "reserved remove-bg", slug: "remove-bg", wantOK: false},
 	}

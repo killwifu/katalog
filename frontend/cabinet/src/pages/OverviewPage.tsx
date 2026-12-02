@@ -7,7 +7,7 @@ import { useSegThumb } from '../lib/useSegThumb'
 import { api, type Billing, type Shop } from '../api'
 import { ChartIcon, Icon } from '../lib/icons'
 import { InlineError } from '../lib/InlineError'
-import { PaidLock, PLAN_NAMES } from '../lib/plans'
+import { PaidLock, PLAN_NAMES, quotaRemovalAdvice } from '../lib/plans'
 import { plural } from '../lib/uploadRun'
 import { useShop } from './AppLayout'
 import { ShareDialog } from './ShareDialog'
@@ -31,14 +31,7 @@ export function OverviewPage() {
   const albums = useQuery({ queryKey: ['albums', shop.id], queryFn: () => api.listAlbums(shop.id) })
   const billing = useQuery({ queryKey: ['billing', shop.id], queryFn: () => api.getBilling(shop.id) })
   const [sharing, setSharing] = useState(false)
-  // Макет предлагает считать расход и в фотографиях, и в гигабайтах:
-  // лимит тарифа упирается то в одно, то в другое.
-  // Если раньше кончится объём, блок сразу открывается в гигабайтах.
-  const [unit, setUnit] = useState<'photos' | 'gb'>(() => {
-    const byBytes = shop.storage_max > 0 ? shop.storage_used / shop.storage_max : 0
-    return byBytes >= 0.9 ? 'gb' : 'photos'
-  })
-  const segRef = useSegThumb<HTMLDivElement>(unit)
+  const [chosenUnit, setUnit] = useState<'photos' | 'gb' | null>(null)
 
   const shopUrl = `${location.origin}/${shop.slug}`
   // По дням, а не по записям: дней без просмотров в ответе нет, и
@@ -50,8 +43,7 @@ export function OverviewPage() {
     rows.reduce((n, d) => n + d[key], 0)
 
   const photos = billing.data?.usage.photos
-  // Корзина в блоке хранилища: удалённое продолжает занимать место, и без
-  // этой строки продавец у лимита не понимает, куда оно делось.
+  // Фото в «Удаленном» продолжают занимать объём хранилища.
   const trashPhotos = billing.data?.usage.trash_photos ?? 0
   const trashBytes = billing.data?.usage.trash_bytes ?? 0
   const num = (n: number) => n.toLocaleString('ru-RU')
@@ -76,10 +68,14 @@ export function OverviewPage() {
   // Фото больше лимита — тариф закончился, аккаунт перешёл на Бесплатный
   // (макет 09 · «Тариф закончился»): фото не удаляются, новые не загрузить.
   const photosOver = photosLeft !== undefined && photosLeft < 0
-  const photosNear = photos !== undefined && !photosFull && photos >= shop.max_photos * NEAR
+  const photoRatio = photos !== undefined && shop.max_photos > 0 ? photos / shop.max_photos : 0
+  const storageRatio = shop.storage_max > 0 ? shop.storage_used / shop.storage_max : 0
+  const photosNear = !photosFull && photoRatio >= NEAR
   const bytesLeft = shop.storage_max - shop.storage_used
-  const gbFull = shop.storage_max > 0 && bytesLeft <= 0
-  const gbNear = !gbFull && shop.storage_used >= shop.storage_max * NEAR
+  const gbFull = storageRatio >= 1
+  const gbNear = !gbFull && storageRatio >= NEAR
+  const unit = chosenUnit ?? (storageRatio >= NEAR && storageRatio > photoRatio ? 'gb' : 'photos')
+  const segRef = useSegThumb<HTMLDivElement>(unit)
 
   // «Тариф скоро закончится» (макет 09/18): за 5 дней и только если
   // автопродление отключено — иначе тариф продлится сам.
@@ -160,9 +156,9 @@ export function OverviewPage() {
               — {new Date(shop.paid_until!).toLocaleDateString('ru-RU')}
             </b>
             <p>
-              После перехода на бесплатный тариф аналитика станет недоступна, лимит — {freeLimitText}: если
-              загружено больше, новые фото добавить не получится. Ставить пароли на альбомы будет нельзя, а те, что
-              уже стоят, сохранятся, но изменить или снять их не получится.
+              Опубликованные альбомы и фото останутся доступны покупателям. После перехода на бесплатный тариф
+              аналитика станет недоступна. При исчерпании одного из лимитов ({freeLimitText}) загрузка фото станет
+              недоступна. Действующие пароли сохранятся, а управление паролями доступно на платных тарифах.
             </p>
             <div className="alert__actions">
               <Link to="/billing" className="btn btn--primary btn--pill">
@@ -180,8 +176,8 @@ export function OverviewPage() {
           <div className="alert__body">
             <b>Тариф «{PLAN_NAMES[sub.plan]}» закончился — вы на бесплатном тарифе</b>
             <p>
-              Добавлять пароли на альбомы больше нельзя. Пароли, которые уже стоят, сохранились, но изменить или снять
-              их не получится. Продлите «{PLAN_NAMES[sub.plan]}», чтобы вернуть все возможности.
+              Опубликованные альбомы и фото останутся доступны покупателям. Действующие пароли сохранены.
+              Управление паролями альбомов доступно на платном тарифе.
             </p>
             <div className="alert__actions">
               <Link to="/billing" className="btn btn--primary btn--pill">
@@ -196,9 +192,8 @@ export function OverviewPage() {
           <div className="alert__body">
             <b>Пробный период «Про» закончился — вы на бесплатном тарифе</b>
             <p>
-              Аналитика недоступна, лимит — {freeLimitText}: если загружено больше, новые фото добавить не получится.
-              Ставить пароли на альбомы нельзя, а те, что уже стоят, не получится изменить или снять. Оплатите «Про»,
-              чтобы вернуть все возможности.
+              Опубликованные альбомы и фото останутся доступны покупателям. Лимит бесплатного тарифа — {freeLimitText}.
+              Аналитика и управление паролями альбомов доступны на платном тарифе. Действующие пароли сохранены.
             </p>
             <div className="alert__actions">
               <Link to="/billing" className="btn btn--primary btn--pill">
@@ -209,45 +204,31 @@ export function OverviewPage() {
         </div>
       )}
 
-      {photosFull && !photosOver && (
+      {(photosFull || gbFull) && (
         <div className="alert alert--danger">
           <div className="alert__body">
-            <b>
-              Достигнут лимит фото — {num(photos!)} из {num(shop.max_photos)}
-            </b>
+            {photosFull && (
+              <b>
+                {photosOver ? 'Лимит фото превышен' : 'Достигнут лимит фото'} — {num(photos!)} из {num(shop.max_photos)}
+              </b>
+            )}
+            {gbFull && (
+              <b>
+                {bytesLeft < 0 ? 'Лимит объёма превышен' : 'Достигнут лимит объёма'} — {size(shop.storage_used)} из {size(shop.storage_max)}
+              </b>
+            )}
             <p>
-              Новые фото не загрузятся. Удалите лишние фото — в «Удаленном» они тоже занимают место — или
-              перейдите на тариф с большим лимитом.
+              Новые фото не загрузятся. {quotaRemovalAdvice(photosFull, gbFull)}
             </p>
             <div className="alert__actions">
               <Link to="/billing" className="btn btn--primary btn--pill">
                 Сменить тариф
               </Link>
-              <Link to="/trash" className="btn btn--ghost btn--pill">
-                Открыть Удаленное
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {gbFull && (
-        <div className="alert alert--danger">
-          <div className="alert__body">
-            <b>
-              Достигнут лимит объёма — {size(shop.storage_max)} из {size(shop.storage_max)}
-            </b>
-            <p>
-              Новые фото не загрузятся{photosFull ? '' : ', хотя по количеству фото лимит ещё не исчерпан'}. Удалите
-              лишние фото — в «Удаленном» они тоже занимают место — или перейдите на тариф с большим лимитом.
-            </p>
-            <div className="alert__actions">
-              <Link to="/billing" className="btn btn--primary btn--pill">
-                Сменить тариф
-              </Link>
-              <Link to="/trash" className="btn btn--ghost btn--pill">
-                Открыть Удаленное
-              </Link>
+              {gbFull && (
+                <Link to="/trash" className="btn btn--ghost btn--pill">
+                  Открыть Удаленное
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -356,7 +337,7 @@ export function OverviewPage() {
           )}
           {unit === 'gb' && gbNear && (
             <p className="ov__note ov__note--warn">
-              Осталось {size(bytesLeft)} — удалите лишние фото или смените тариф
+              Осталось {size(bytesLeft)} — проверьте «Удаленное» или смените тариф
             </p>
           )}
           {/* Подсказка о лимите в другой единице: продавец смотрит на фото
@@ -577,7 +558,7 @@ function TariffBlock({
       <div className="ovsec__acts">
         {state.trialActive ? (
           <Link to="/billing" className={ghost}>
-            Оплатить «{PLAN_NAMES[shop.plan]}»
+            О тарифе
           </Link>
         ) : (
           <>

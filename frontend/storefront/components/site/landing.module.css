@@ -499,6 +499,8 @@
 .footNav,
 .footLegal { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 
+.footNav { column-gap: 16px; }
+
 .footBottom {
   margin-top: 28px;
   padding-top: 28px;

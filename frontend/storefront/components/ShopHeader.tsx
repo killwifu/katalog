@@ -53,7 +53,7 @@ export function ShopHeader({
         <a href="/" className="shopbar__brand">
           вуад
         </a>
-        <a href="/" className="shopbar__cta">
+        <a href="/app/register" className="shopbar__cta">
           Создать <span>свою </span>витрину →
         </a>
       </div>

@@ -3,7 +3,7 @@ import { CookieBanner } from '@/components/site/CookieBanner'
 import { SiteHeader } from '@/components/site/SiteHeader'
 import s from '@/components/site/landing.module.css'
 
-// Общая обвязка публичных страниц (макет 01): главная, тарифы, «убрать фон»
+// Общая обвязка публичных страниц: главная, тарифы, вопросы и ответы, «убрать фон»
 // и юридические страницы. Шрифт — Inter, как во всём макете (подключён в
 // корневом layout). Витрина магазина сюда не входит — у неё своя шапка и
 // подвал (см. app/[slug]/layout.tsx).
@@ -34,6 +34,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
             <nav className={s.footNav}>
               <a href="/">Главная</a>
               <a href="/pricing">Тарифы</a>
+              <a href="/faq">Вопросы и ответы</a>
               <a className="auth-out" href="/app/login">
                 Войти
               </a>
