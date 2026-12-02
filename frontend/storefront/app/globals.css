@@ -878,7 +878,7 @@ body:has(.shopbar) {
 }
 
 /* «Категории» */
-.catdd { position: relative; }
+.catdd { position: relative; display: flex; }
 .catdd__btn svg { transition: transform 0.15s; }
 .catdd.is-open .catdd__btn svg { transform: rotate(180deg); }
 .catdd__shade, .catdd__head { display: none; }
@@ -1177,16 +1177,16 @@ body:has(.shopbar) {
 
 /* ==========================================================================
    Витрина v2 — по «15 · Desktop · Главная · страница 1» (аудит Figma):
-   шапка магазина 28 сверху, имя 24/30, описание 14/20, контакты 13/18; поиск
+   шапка магазина 24 сверху, имя 24/30, описание 14/20, контакты 13/18; поиск
    340×42 r10 с иконкой 28; меню 15/22, под ним 12 и полоса 2; разделы через
    44 (первый — 36), заголовок 20/28 с полосой 4×22 через 10, счётчик и
    «Все →» 14/20; сетка 6 × 186 через 16 (ряды через 24), подпись 14/20 500
    через 8, плашка «N фото» 2/8 11.5/17 500.
    ========================================================================== */
 @media (min-width: 1200px) {
-  .page:has(.shopbar) .shophead { padding-top: 28px; }
+  .shophead__ava { width: 52px; height: 52px; }
   .shophead h1 { line-height: 30px; letter-spacing: 0; }
-  .shophead__about { line-height: 20px; }
+  .shophead__about { margin-top: 2px; line-height: 20px; }
   .shophead .search-form { width: 340px; }
   .shophead .search-form input {
     height: 42px;
@@ -1197,7 +1197,7 @@ body:has(.shopbar) {
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24' fill='none' stroke='%2390908A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E")
       15px 50% / 28px 28px no-repeat;
   }
-  .shophead .shop-nav { margin-top: 22px; }
+  .shophead .shop-nav { margin-top: 20px; }
   .shophead .shop-tab { padding: 0 0 12px; line-height: 22px; }
   .page:has(.shopbar) .section--cat { padding: 0; margin-top: 44px; }
   .page:has(.shopbar) .shophead + .section--cat, .page:has(.shopbar) .shophead ~ .section--cat:first-of-type { margin-top: 36px; }
@@ -1270,13 +1270,13 @@ body:has(.shopbar) {
 }
 @media (max-width: 640px) { .cathead h2 { padding-left: 8px; } }
 /* Витрина на планшете (15 · Tablet · Главная): шапка 24 сверху и шаг 20,
-   аватар 56 (19), имя 22/28, описание 14/20, контакты 13/18; поиск 280×44 с
+   аватар 52 (19), имя 22/28, описание 14/20, контакты 13/18; поиск 280×44 с
    иконкой 28; меню 15/22 через 28 (2/0/12); разделы 32 сверху и через 40,
    заголовок 20/28 с полосой 4×22 через 10; сетка 4 × 228 через 16. */
 @media (min-width: 641px) and (max-width: 1199px) {
   .page:has(.shopbar) .shophead { padding-top: 24px; }
   .shopbar { height: 55px; }
-  .shophead__ava { width: 56px; height: 56px; font-size: 19px; }
+  .shophead__ava { width: 52px; height: 52px; font-size: 19px; }
   .shophead h1 { font-size: 22px; line-height: 28px; letter-spacing: 0; }
   .shophead__about { line-height: 20px; }
   .shophead .search-form { width: 280px; }
@@ -1541,16 +1541,18 @@ body:has(.shopbar) {
 .sfch--vk:hover, .sfch--max:hover { filter: none; border-color: rgb(0 0 0 / 35%); }
 .sfch--avito    { background: #D9363E; }
 
+@media (min-width: 641px) and (max-width: 1199px) {
+  .sfcontacts__list { max-width: 640px; }
+}
+
 /* 404 «Витрина не найдена» */
-.sf404 { display: flex; flex-direction: column; min-height: 100vh; padding-top: 0; }
-body:has(.sf404) { background: var(--surface); }
-.sf404__body { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 48px 0; text-align: center; }
+.sf404 { padding-bottom: 0; }
+.sf404__body { min-height: 640px; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 48px 0; text-align: center; }
 .sf404__code { font-size: 72px; line-height: 1; font-weight: 700; color: #CFCCC4; margin-bottom: 12px; }
 .sf404 h1 { font-size: 24px; line-height: 30px; letter-spacing: 0; }
 .sf404__body p:not(.sf404__code) { max-width: 400px; font-size: 15px; line-height: 22px; color: var(--text-2); }
 .sf404__actions { display: flex; gap: 10px; margin-top: 14px; }
 .sf404__actions .btn { height: 42px; font-size: 13.5px; }
-.sf404__domain { padding: 24px 0; text-align: center; font-size: 13px; color: var(--text-3); }
 
 /* Планшет: фото по 5 в ряд, поповер «О магазине» 480. */
 @media (max-width: 1199px) {
@@ -1574,6 +1576,7 @@ body:has(.sf404) { background: var(--surface); }
     border-radius: 2px; background: var(--border-strong);
   }
   .sfpop--menu .sfpop__head, .sfpop--sort .sfpop__head { display: flex; }
+  .shabout__text { max-height: none; overflow: visible; }
   .sfpop__head { padding: 4px 0 10px; }
   .sfpop__head strong { font-size: 18px; line-height: 24px; }
   .sfcm__list a { padding: 10px 4px; }
@@ -1615,9 +1618,11 @@ body:has(.sf404) { background: var(--surface); }
   .catempty { padding: 28px 16px; font-size: 14px; }
   .sfcontacts { padding-top: 24px; }
   .sfcontacts__list li { padding: 14px 16px; gap: 12px; }
-  .sf404__actions { flex-direction: column; width: 100%; max-width: 340px; }
+  .sf404__body { min-height: 600px; }
+  .sf404__actions { flex-direction: column; width: 100%; }
   .sf404__actions .btn { width: 100%; }
   .cathead .sfsort span { display: inline; }
+  .cathead--all .sfcat__empty-count, .cathead a[data-search-reset] { display: none; }
 }
 
 /* Меню «⋯» витрины, альбома и фото (макет 15 · «Жалоба»): один пункт —

@@ -89,7 +89,7 @@ ORDER BY sort_order;
 -- Скрытые альбомы не отдаются.
 -- name: ListPublicSectionAlbums :many
 SELECT s.id AS section_id, s.title AS section_title, s.sort_order AS section_order,
-       a.*
+       a.*, cover.id AS cover_id
 FROM sections s
 JOIN tabs t ON t.id = s.tab_id
 LEFT JOIN album_sections asec ON asec.section_id = s.id
@@ -103,6 +103,8 @@ LEFT JOIN albums a ON a.id = asec.album_id AND a.status = 'published' AND a.dele
            WHERE ch.parent_id = a.id AND ch.status = 'published' AND ch.deleted_at IS NULL
              AND NOT ch.hidden_by_plan AND NOT ch.blocked_by_moderator
              AND ch.photo_count > 0))
+LEFT JOIN photos cover ON cover.id = a.cover_photo_id AND cover.shop_id = t.shop_id AND cover.album_id = a.id
+     AND cover.status = 'ready' AND cover.deleted_at IS NULL
 WHERE t.shop_id = $1 AND t.slug = $2
 ORDER BY s.sort_order, s.created_at, asec.sort_order;
 

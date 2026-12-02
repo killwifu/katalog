@@ -78,7 +78,9 @@ func (s *Storefront) SectionAlbums(ctx context.Context, shopID uuid.UUID, tabSlu
 	return projectRows(rows, err, func(row db.ListPublicSectionAlbumsRow) storefront.SectionAlbum {
 		section := storefront.SectionAlbum{SectionID: row.SectionID, Title: row.SectionTitle}
 		if row.ID.Valid {
-			album := storefront.Album{ID: row.ID.UUID, ParentID: row.ParentID, HasPassword: row.PasswordHash != nil}
+			album := storefront.Album{
+				ID: row.ID.UUID, ParentID: row.ParentID, HasPassword: row.PasswordHash != nil, CoverID: row.CoverID,
+			}
 			if row.Title != nil {
 				album.Title = *row.Title
 			}

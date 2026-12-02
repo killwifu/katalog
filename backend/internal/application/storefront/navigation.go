@@ -3,6 +3,7 @@ package storefront
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -12,7 +13,7 @@ func (s *Service) ListTab(ctx context.Context, shopSlug, tabSlug string) ([]Sect
 	if err != nil {
 		return nil, err
 	}
-	sections, err := s.sections(ctx, shop.ID, tabSlug)
+	sections, err := s.sections(ctx, shop, tabSlug, nil)
 	if err != nil {
 		return nil, fmt.Errorf("list public sections: %w", err)
 	}
@@ -20,10 +21,19 @@ func (s *Service) ListTab(ctx context.Context, shopSlug, tabSlug string) ([]Sect
 }
 
 // sections keeps empty sections so sellers can preview a newly created section.
-func (s *Service) sections(ctx context.Context, shopID uuid.UUID, tabSlug string) ([]SectionView, error) {
-	rows, err := s.Repository.SectionAlbums(ctx, shopID, tabSlug)
+func (s *Service) sections(ctx context.Context, shop Shop, tabSlug string, firstPhotos map[uuid.UUID]uuid.UUID) ([]SectionView, error) {
+	rows, err := s.Repository.SectionAlbums(ctx, shop.ID, tabSlug)
 	if err != nil {
 		return nil, err
+	}
+	// Home supplies its existing lookup; other tabs need one only for missing covers.
+	if firstPhotos == nil && slices.ContainsFunc(rows, func(row SectionAlbum) bool {
+		return row.Album != nil && !row.Album.HasPassword && !row.Album.CoverID.Valid
+	}) {
+		firstPhotos, err = s.Repository.FirstReadyPhotos(ctx, shop.ID)
+		if err != nil {
+			return nil, fmt.Errorf("list first photos: %w", err)
+		}
 	}
 	out := make([]SectionView, 0)
 	index := make(map[uuid.UUID]int, len(rows))
@@ -35,7 +45,9 @@ func (s *Service) sections(ctx context.Context, shopID uuid.UUID, tabSlug string
 			out = append(out, SectionView{Title: row.Title, Albums: []AlbumView{}})
 		}
 		if row.Album != nil {
-			out[pos].Albums = append(out[pos].Albums, albumSummary(*row.Album))
+			album := albumSummary(*row.Album)
+			album.CoverUrls = s.albumCover(shop, *row.Album, firstPhotos)
+			out[pos].Albums = append(out[pos].Albums, album)
 		}
 	}
 	return out, nil

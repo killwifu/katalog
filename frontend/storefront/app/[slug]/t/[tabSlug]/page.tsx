@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
 import { getCategories, getShopPage, getTabSections, loadOrUnavailable, withAlbumCounts } from '@/lib/api'
 import { ShopUnavailable } from '@/components/ShopUnavailable'
-import { CHANNEL_LABELS, channelHandle, contactHref, messageText, NO_TEXT_CHANNELS, shopChannels } from '@/lib/links'
+import { CHANNEL_LABELS, channelHandle, contactHref, messageText, CLIPBOARD_CHANNELS, shopChannels } from '@/lib/links'
 import { listHref, parseSort, sortAlbums } from '@/lib/sort'
 import { ShopHeader } from '@/components/ShopHeader'
 import { AlbumGrid } from '@/components/AlbumGrid'
@@ -94,7 +94,7 @@ export default async function TabPage({ params, searchParams }: Props) {
                       channel={channel}
                       href={contactHref(channel, value, text)}
                       className={`btn btn--sm sfch sfch--${channel}`}
-                      copyText={NO_TEXT_CHANNELS.includes(channel) && channel !== 'avito' ? text : undefined}
+                      copyText={CLIPBOARD_CHANNELS.includes(channel) ? text : undefined}
                     >
                       {channel === 'avito' ? 'Открыть' : 'Написать'}
                     </LeadLink>

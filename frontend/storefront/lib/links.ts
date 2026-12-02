@@ -97,6 +97,5 @@ export function channelHandle(channel: Channel, value: string): string {
   return v.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '')
 }
 
-// VK, MAX и Авито не принимают текст в ссылке: витрина копирует его в
-// буфер, а Авито открывает только профиль продавца.
-export const NO_TEXT_CHANNELS: Channel[] = ['vk', 'max', 'avito']
+// В VK и MAX текст сообщения вставляется из буфера обмена.
+export const CLIPBOARD_CHANNELS: Channel[] = ['vk', 'max']

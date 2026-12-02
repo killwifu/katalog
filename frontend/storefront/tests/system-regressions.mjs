@@ -23,7 +23,7 @@ function load(file, dependencies, globals = {}) {
     URLSearchParams,
     Response,
     require(name) {
-      if (name === 'react/jsx-runtime') return { jsx: element, jsxs: element }
+      if (name === 'react/jsx-runtime') return { jsx: element, jsxs: element, Fragment: 'Fragment' }
       if (name in dependencies) return dependencies[name]
       if (name.startsWith('@/components/') || name.startsWith('./') || name === 'lucide-react') {
         return new Proxy({}, { get: (_, key) => key })
@@ -123,7 +123,51 @@ async function savedTokenCheck(fetchImpl, { saved = true, unmount = false } = {}
   }
 }
 
+const buyerLinks = load('lib/links.ts', {})
+const contactMenu = load('components/ContactMenu.tsx', {
+  react: {
+    useState: () => [true, () => {}],
+    useRef: () => ({ current: null }),
+    useCallback: (fn) => fn,
+  },
+  '@/lib/links': buyerLinks,
+})
+
+function findElement(node, predicate) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, predicate)
+      if (found) return found
+    }
+  } else if (node?.props) {
+    if (predicate(node)) return node
+    return findElement(node.props.children, predicate)
+  }
+}
+
 const tests = [
+  ['buyer routes and 404 render the cookie choice, 404 also renders the legal footer', () => {
+    const layout = load('app/[slug]/layout.tsx', {})
+    const notFound = load('app/not-found.tsx', { '@/lib/api': { SITE_URL: 'https://vuad.test' } })
+    const found = layout.default({ children: 'shop' })
+    const missing = notFound.default()
+    for (const tree of [found, missing]) {
+      assert.ok(findElement(tree, ({ type }) => type === 'CookieBanner'), 'cookie choice is missing')
+    }
+    assert.ok(findElement(missing, ({ type }) => type === 'SiteFooter'), 'legal footer is missing from 404')
+  }],
+  ['Avito never copies the message in the direct link or in the seller menu', () => {
+    const avito = 'avito.ru/brands/sample'
+    for (const contacts of [{ avito }, { avito, vk: 'sample' }]) {
+      const tree = contactMenu.ContactMenu({ shop: { id: 'shop', contacts }, text: 'album URL' })
+      const link = findElement(tree, ({ type, props }) => type === 'LeadLink' && props.channel === 'avito')
+      assert.equal(link.props.href, `https://www.${avito}`)
+      assert.equal(link.props.copyText, undefined)
+      if (contacts.vk) {
+        assert.equal(findElement(tree, ({ type, props }) => type === 'LeadLink' && props.channel === 'vk').props.copyText, 'album URL')
+      }
+    }
+  }],
   ...['app/[slug]/t/[tabSlug]/page.tsx', 'app/[slug]/c/[categorySlug]/page.tsx'].map((file) => [
     `repeated page/sort/q/from do not crash ${file}`,
     async () => {

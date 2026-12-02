@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { CookieBanner } from '@/components/site/CookieBanner'
 import { SiteFooter } from '@/components/site/SiteFooter'
 import { BackToCabinet } from '@/components/BackToCabinet'
 
@@ -11,6 +12,7 @@ export default function ShopLayout({ children }: { children: ReactNode }) {
       {children}
       <BackToCabinet />
       <SiteFooter />
+      <CookieBanner />
     </>
   )
 }

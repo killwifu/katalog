@@ -94,13 +94,7 @@ func (s *Service) GetHome(ctx context.Context, slug string) (HomeView, error) {
 		view.CategorySlugs = slugsOf[album.ID]
 		view.CategoryPos = slugPos[album.ID]
 		view.CreatedAt = album.CreatedAt
-		cover := album.CoverID.UUID
-		if !album.CoverID.Valid {
-			cover = firstPhotos[album.ID]
-		}
-		if cover != uuid.Nil && !album.HasPassword {
-			view.CoverUrls = s.mediaURLs(shop.MediaRev, shop.ID, cover)
-		}
+		view.CoverUrls = s.albumCover(shop, album, firstPhotos)
 		out = append(out, view)
 	}
 
@@ -124,7 +118,7 @@ func (s *Service) GetHome(ctx context.Context, slug string) (HomeView, error) {
 			Empty: !tab.System && !hasAlbums[tab.ID],
 		})
 	}
-	sections, err := s.sections(ctx, shop.ID, "home")
+	sections, err := s.sections(ctx, shop, "home", firstPhotos)
 	if err != nil {
 		return HomeView{}, fmt.Errorf("list home sections: %w", err)
 	}
@@ -196,6 +190,20 @@ func (s *Service) photoViews(photos []Photo, rev int32) []PhotoView {
 		out = append(out, s.photoView(photo, rev))
 	}
 	return out
+}
+
+func (s *Service) albumCover(shop Shop, album Album, firstPhotos map[uuid.UUID]uuid.UUID) map[string]string {
+	if album.HasPassword {
+		return nil
+	}
+	cover := album.CoverID.UUID
+	if !album.CoverID.Valid {
+		cover = firstPhotos[album.ID]
+	}
+	if cover == uuid.Nil {
+		return nil
+	}
+	return s.mediaURLs(shop.MediaRev, shop.ID, cover)
 }
 
 func albumSummary(album Album) AlbumView {

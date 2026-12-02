@@ -3,7 +3,7 @@
 import { ChevronDown, MessageCircle } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import type { ShopPublic } from '@/lib/api'
-import { CHANNEL_LABELS, NO_TEXT_CHANNELS, channelHandle, contactHref, shopChannels } from '@/lib/links'
+import { CHANNEL_LABELS, CLIPBOARD_CHANNELS, channelHandle, contactHref, shopChannels } from '@/lib/links'
 import { ChannelIcon } from './ChannelIcon'
 import { LeadLink } from './LeadLink'
 import { Popup } from './Popup'
@@ -52,14 +52,14 @@ export function ContactMenu({
         channel={channel}
         href={contactHref(channel, value, text)}
         className={`${btnClass} ${className}`}
-        copyText={NO_TEXT_CHANNELS.includes(channel) ? text : undefined}
+        copyText={CLIPBOARD_CHANNELS.includes(channel) ? text : undefined}
       >
         {inner}
       </LeadLink>
     )
   }
 
-  const manual = channels.filter((c) => c.channel === 'vk' || c.channel === 'max').map((c) => CHANNEL_LABELS[c.channel])
+  const manual = channels.filter((c) => CLIPBOARD_CHANNELS.includes(c.channel)).map((c) => CHANNEL_LABELS[c.channel])
   const hasAvito = channels.some((c) => c.channel === 'avito')
   return (
     <div ref={root} className={`sfcm ${className}`}>
@@ -83,7 +83,7 @@ export function ContactMenu({
                       photoId={photoId}
                       channel={channel}
                       href={contactHref(channel, value, text)}
-                      copyText={NO_TEXT_CHANNELS.includes(channel) ? text : undefined}
+                      copyText={CLIPBOARD_CHANNELS.includes(channel) ? text : undefined}
                     >
                       <ChannelIcon channel={channel} size={32} />
                       <span>
@@ -98,7 +98,7 @@ export function ContactMenu({
                 <p className="sfcm__hint">
                   {[
                     `В чате уже будет текст со ссылкой на ${about}.`,
-                    manual.length > 0 && `В ${manual.join(' и ')} его нужно вставить вручную${hasAvito ? ',' : '.'}`,
+                    manual.length > 0 && `В ${manual.join(' и ')} его нужно вставить вручную.`,
                     hasAvito && 'Авито откроет профиль продавца.',
                   ]
                     .filter(Boolean)
