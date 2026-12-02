@@ -10,11 +10,11 @@ import s from './landing.module.css'
 // Вход/кабинет: в разметке лежат оба варианта, лишний прячет CSS по
 // атрибуту html[data-auth] (классы auth-in / auth-out в globals.css),
 // который инлайн-скрипт из layout ставит ещё до первой отрисовки.
-// Пункта «Обновления» из макета нет: страница убрана решением владельца.
 
 const NAV = [
   { href: '/', label: 'Главная' },
   { href: '/pricing', label: 'Тарифы' },
+  { href: '/faq', label: 'Вопросы и ответы' },
 ]
 
 export function SiteHeader() {

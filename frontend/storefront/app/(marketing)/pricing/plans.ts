@@ -97,8 +97,8 @@ export const MATRIX: MatrixGroup[] = [
       { label: 'Фото', values: { free: '250', standard: '2 000', pro: '20 000', business: '70 000' } },
       { label: 'Хранилище', values: { free: '1 ГБ', standard: '5 ГБ', pro: '40 ГБ', business: '120 ГБ' } },
       { label: 'Размер одного фото', values: all('до 10 МБ') },
-      { label: 'Форматы фото', values: all('JPEG, PNG, HEIC') },
-      { label: 'Альбомы', values: all('Без ограничений') },
+      { label: 'Форматы фото', values: all('JPEG, PNG, WebP, HEIC/HEIF') },
+      { label: 'Альбомы', values: all('1 000') },
     ],
   },
   {

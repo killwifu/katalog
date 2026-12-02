@@ -1,0 +1,112 @@
+.page {
+  background: var(--page);
+  padding: 32px 0 56px;
+}
+
+.page h1 {
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.intro {
+  margin-top: 10px;
+  font-size: 16px;
+  line-height: 25px;
+  color: var(--text-2);
+}
+
+.page a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.page a:hover { color: var(--brand); }
+
+.groups {
+  display: grid;
+  gap: 36px;
+  margin-top: 78px;
+}
+
+.groups h2 {
+  font-size: 18px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.items {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+}
+
+.card summary,
+.support { padding: 16px 18px; }
+
+.card summary {
+  border-radius: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.card[open] summary { padding-bottom: 10px; }
+.card summary::-webkit-details-marker { display: none; }
+
+.marker {
+  flex: 0 0 16px;
+  color: var(--text-2);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 29px;
+  text-align: center;
+}
+
+.marker::before { content: '+'; }
+.card[open] .marker::before { content: '−'; }
+
+.answer,
+.support p {
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.answer { padding: 0 18px 16px; }
+.support p { margin-top: 6px; overflow-wrap: anywhere; }
+.support h2 { font-size: 16px; line-height: 19px; }
+
+@media (min-width: 860px) {
+  .page { padding: 48px 0 80px; }
+  .page h1 { font-size: 40px; line-height: 48px; }
+  .intro { font-size: 18px; line-height: 26px; }
+  .groups { margin-top: 28px; }
+  .groups h2 { font-size: 20px; line-height: 24px; }
+  .card summary,
+  .support { padding: 20px 24px; }
+  .answer { padding: 0 24px 20px; }
+  .card summary { font-size: 17px; line-height: 24px; }
+  .answer,
+  .support p { font-size: 15px; line-height: 23px; }
+  .support h2 { font-size: 16px; line-height: 21px; }
+}
+
+@media (min-width: 1200px) {
+  .page { padding-top: 56px; padding-bottom: 96px; }
+  .groups { max-width: 800px; }
+}

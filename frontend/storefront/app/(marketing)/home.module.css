@@ -5,34 +5,34 @@
 
 .hero {
   background: var(--page);
-  padding: 40px 0 56px;
+  padding: 32px 0 56px;
 }
 
 .heroMain {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 40px;
+  gap: 32px;
 }
 
 .heroText { text-align: center; max-width: 720px; }
 
 .heroText h1 {
-  font-size: 38px;
+  font-size: 36px;
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 40px;
   letter-spacing: -0.02em;
 }
 
 .heroText p {
   margin-top: 20px;
   font-size: 16px;
-  line-height: 1.55;
+  line-height: 24px;
   color: var(--text-2);
 }
 
 .heroCta {
-  margin-top: 28px;
+  margin-top: 20px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -42,9 +42,8 @@
 .trial {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 8px 18px 8px 8px;
+  gap: 10px;
+  padding: 6px 22px 6px 10px;
   border-radius: 999px;
   background: var(--brand-soft);
   text-align: left;
@@ -63,7 +62,7 @@
 }
 
 .trial b { display: block; font-size: 15px; font-weight: 600; line-height: 22px; }
-.trial small { display: block; font-size: 14px; line-height: 20px; color: var(--text-2); }
+.trial small { display: block; margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--text-2); }
 
 /* Макет витрины: окно браузера и телефон поверх. */
 .mock {
@@ -187,9 +186,9 @@
 
 /* Три преимущества под первым экраном. */
 .heroAdv {
-  margin-top: 40px;
+  margin-top: 32px;
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 
 .heroAdvCard {
@@ -223,19 +222,26 @@
 }
 
 @media (min-width: 860px) {
-  .hero { padding: 72px 0 88px; }
-  .heroText h1 { max-width: 560px; margin: 0 auto; font-size: 60px; line-height: 66px; }
-  .heroText p { font-size: 19px; line-height: 29px; }
-  .heroCta { flex-direction: row; justify-content: center; align-items: center; gap: 20px; }
-  .heroAdv { grid-template-columns: repeat(3, 1fr); margin-top: 56px; }
+  .hero { padding: 56px 0 88px; }
+  .heroMain { gap: 48px; }
+  .heroText h1 { max-width: 480px; margin: 0 auto; font-size: 56px; line-height: 62px; }
+  .heroText p { margin-top: 28px; font-size: 19px; line-height: 29px; }
+  .heroCta { margin-top: 28px; flex-direction: row; justify-content: center; align-items: center; gap: 20px; }
+  .heroAdv { grid-template-columns: repeat(3, 1fr); margin-top: 48px; gap: 16px; }
+}
+
+@media (min-width: 860px) and (max-width: 1199px) {
+  .heroAdvCard { flex-direction: column; align-items: flex-start; gap: 16px; }
 }
 
 @media (min-width: 1200px) {
+  .hero { padding-top: 72px; }
   .heroMain { flex-direction: row; justify-content: space-between; gap: 40px; }
   .heroText { text-align: left; max-width: 560px; }
-  .heroText h1 { margin: 0; }
+  .heroText h1 { max-width: 560px; margin: 0; font-size: 60px; line-height: 66px; }
   .heroText p { max-width: 540px; }
   .heroCta { justify-content: flex-start; }
+  .heroAdv { margin-top: 56px; }
 }
 
 /* --- «Как это работает» --------------------------------------------------- */
