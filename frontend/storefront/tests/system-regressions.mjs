@@ -146,6 +146,37 @@ function findElement(node, predicate) {
 }
 
 const tests = [
+  ['retrying a failed lightbox image reloads both variants without losing the media revision', () => {
+    const states = []
+    let index = 0
+    const { PhotoLightbox } = load('components/PhotoLightbox.tsx', {
+      react: {
+        useState: (initial) => {
+          const slot = index++
+          if (!(slot in states)) states[slot] = initial
+          return [states[slot], (value) => { states[slot] = value }]
+        },
+        useRef: () => ({ current: null }),
+        useEffect: () => {},
+        useCallback: (fn) => fn,
+      },
+      '@/lib/links': buyerLinks,
+      './Toast': { useToast: () => [null, () => {}] },
+    }, { location: new URL('https://vuad.test/shop/album') })
+    const urls = { medium: '/media/medium.webp?v=7', large: '/media/large.webp?v=7' }
+    const render = () => {
+      index = 0
+      return PhotoLightbox({ shop: {}, photos: [{ id: 'photo', caption: '', urls }], index: 0, total: 1 })
+    }
+    findElement(render(), ({ type }) => type === 'img').props.onError()
+    findElement(render(), ({ props }) => props.className?.includes('photo-retry')).props.onClick()
+    const image = findElement(render(), ({ type }) => type === 'img').props
+    for (const [actual, original] of [[image.src, urls.large], [image.srcSet.split(' ')[0], urls.medium]]) {
+      const retried = new URL(actual, 'https://vuad.test')
+      assert.notEqual(retried.href, new URL(original, 'https://vuad.test').href)
+      assert.equal(retried.searchParams.get('v'), '7')
+    }
+  }],
   ['buyer routes and 404 render the cookie choice, 404 also renders the legal footer', () => {
     const layout = load('app/[slug]/layout.tsx', {})
     const notFound = load('app/not-found.tsx', { '@/lib/api': { SITE_URL: 'https://vuad.test' } })

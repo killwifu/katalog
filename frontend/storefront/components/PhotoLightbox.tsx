@@ -40,6 +40,7 @@ export function PhotoLightbox({
   // Увеличение по клику (на телефоне — щипком, его даёт браузер).
   const [zoom, setZoom] = useState<string | null>(null)
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null)
+  const [imageRetry, setImageRetry] = useState<{ photoId: string; at: number }>()
   const [toast, show] = useToast()
   const prev = useCallback(() => onNavigate(index - 1), [index, onNavigate])
   const next = useCallback(() => onNavigate(index + 1), [index, onNavigate])
@@ -92,6 +93,13 @@ export function PhotoLightbox({
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose, prev, next])
 
+  const imageSource = (url: string) => {
+    if (imageRetry?.photoId !== photo.id) return url
+    // Media responses can be cached even when the file was temporarily unavailable.
+    const source = new URL(url, location.href)
+    source.searchParams.set('retry', String(imageRetry.at))
+    return source.href
+  }
   const link = photoLink(photo.id)
   // В сообщение — ссылка на это фото (макет 15), подпись — если есть.
   const caption = photo.caption.trim()
@@ -158,13 +166,16 @@ export function PhotoLightbox({
           <div className="photo-unavailable photo-unavailable--viewer" role="alert">
             <ImageOff size={40} aria-hidden="true" />
             <p>Фото не загрузилось</p>
-            <button type="button" className="btn btn--ghost photo-retry" onClick={() => setFailedPhoto(null)}>Повторить</button>
+            <button type="button" className="btn btn--ghost photo-retry" onClick={() => {
+              setImageRetry({ photoId: photo.id, at: Date.now() })
+              setFailedPhoto(null)
+            }}>Повторить</button>
           </div>
         ) : <img
           onError={() => setFailedPhoto(photo.id)}
           key={photo.id}
-          src={photo.urls.large}
-          srcSet={`${photo.urls.medium} 800w, ${photo.urls.large} 1600w`}
+          src={imageSource(photo.urls.large)}
+          srcSet={`${imageSource(photo.urls.medium)} 800w, ${imageSource(photo.urls.large)} 1600w`}
           sizes="(max-width: 640px) 100vw, 70vw"
           alt={photo.caption || 'Фото товара'}
           className={zoom ? 'is-zoomed' : undefined}
