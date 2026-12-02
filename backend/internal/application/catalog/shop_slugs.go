@@ -10,7 +10,7 @@ var reservedSlugs = map[string]struct{}{
 	"content-policy": {}, "legal": {},
 	// Публичные страницы витрины: статический сегмент в Next перекрывает
 	// /{slug}, поэтому магазин с таким адресом стал бы недоступен.
-	"pricing": {}, "updates": {}, "remove-bg": {},
+	"pricing": {}, "faq": {}, "updates": {}, "remove-bg": {},
 }
 
 // slugReservationDays — сколько освобождённый адрес держится за прежним

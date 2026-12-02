@@ -75,16 +75,26 @@ func (l letter) render(siteURL string) Template {
 	h.WriteString(`<!doctype html><html lang="ru"><head><meta charset="utf-8">` +
 		`<meta name="viewport" content="width=device-width,initial-scale=1">` +
 		`<title>` + html.EscapeString(l.subject) + `</title>` +
-		`<style>@media (max-width:480px){.card{padding:24px!important}.btn{display:block!important;text-align:center!important}}</style>` +
+		`<style>
+@media (max-width:480px) {
+  .mail-wrap {padding-top:24px!important}
+  .brand {padding:0 0 20px 4px!important;font-size:22px!important;line-height:27px!important}
+  .card {padding:24px!important}
+  .card h1 {margin-bottom:20px!important;font-size:24px!important;line-height:30px!important}
+  .copy {margin-bottom:20px!important;font-size:15px!important;line-height:22px!important}
+  .btn {display:block!important;text-align:center!important}
+  .mail-foot {padding:20px 4px 0!important}
+}
+</style>` +
 		`</head><body style="margin:0;padding:0;background:#F6F5F3;">` +
 		`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F5F3;font-family:Inter,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;">` +
-		`<tr><td align="center" style="padding:40px 12px;">` +
+		`<tr><td align="center" class="mail-wrap" style="padding:48px 16px;">` +
 		`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;">` +
-		`<tr><td style="padding:0 0 16px 0;font-size:24px;font-weight:700;color:#1A1A18;">вуад</td></tr>` +
+		`<tr><td class="brand" style="padding:0 0 24px;font-size:24px;line-height:29px;font-weight:700;color:#1A1A18;">вуад</td></tr>` +
 		`<tr><td class="card" style="background:#FFFFFF;border-radius:20px;padding:40px;">`)
 	h.WriteString(`<h1 style="margin:0 0 24px 0;font-size:28px;line-height:34px;font-weight:700;color:#1A1A18;">` + html.EscapeString(l.title) + `</h1>`)
 	for _, p := range l.paras {
-		h.WriteString(`<p style="margin:0 0 24px 0;font-size:16px;line-height:24px;color:#62615C;">` + boldHTML(p) + `</p>`)
+		h.WriteString(`<p class="copy" style="margin:0 0 24px;font-size:16px;line-height:24px;color:#62615C;">` + boldHTML(p) + `</p>`)
 	}
 	if l.button != "" {
 		gap := "32px"
@@ -99,7 +109,7 @@ func (l letter) render(siteURL string) Template {
 	if l.showURL {
 		h.WriteString(`<p style="margin:4px 0 0 0;font-size:14px;line-height:20px;word-break:break-all;"><a href="` + html.EscapeString(l.url) + `" style="color:#2547CE;text-decoration:none;">` + html.EscapeString(l.url) + `</a></p>`)
 	}
-	h.WriteString(`</td></tr><tr><td style="padding:24px 40px 0 40px;font-size:13px;line-height:19px;color:#6E6D67;">`)
+	h.WriteString(`</td></tr><tr><td class="mail-foot" style="padding:24px 40px 0;font-size:13px;line-height:19px;color:#6E6D67;">`)
 	if l.footer != "" {
 		h.WriteString(`<p style="margin:0 0 8px 0;">` + html.EscapeString(l.footer) + `</p>`)
 	}
