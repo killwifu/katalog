@@ -213,16 +213,17 @@ export function BillingPage() {
           <span className="bill__failico" aria-hidden="true" />
           <p>
             Оплата тарифа «{PLAN_NAMES[b.failed_payment.plan]}» не прошла — остаётся «{PLAN_NAMES[b.plan]}»
-            <br />
-            Попробуйте ещё раз или оплатите другой картой.
+            {!trialActive && <><br />Попробуйте ещё раз или оплатите другой картой.</>}
           </p>
-          <button
-            className="btn btn--ghost btn--pill"
-            disabled={pay.isPending}
-            onClick={() => pay.mutate({ plan: b.failed_payment!.plan, period: b.failed_payment!.period })}
-          >
-            Попробовать ещё раз
-          </button>
+          {!trialActive && (
+            <button
+              className="btn btn--ghost btn--pill"
+              disabled={pay.isPending}
+              onClick={() => pay.mutate({ plan: b.failed_payment!.plan, period: b.failed_payment!.period })}
+            >
+              Попробовать ещё раз
+            </button>
+          )}
         </div>
       )}
       {error && (
