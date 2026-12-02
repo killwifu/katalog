@@ -31,6 +31,14 @@ export const PLAN_FEATURES: { label: string; free: string | boolean; paid: strin
   { label: 'Аналитика', free: false, paid: 'за 30 дней' },
 ]
 
+export function quotaRemovalAdvice(photoLimitReached: boolean, storageLimitReached: boolean): string {
+  return [
+    photoLimitReached && 'Удалите лишние фото из альбомов, чтобы уменьшить их число.',
+    storageLimitReached && 'Чтобы освободить объём хранилища, удалите ненужные фото навсегда через «Удаленное».',
+    'Можно также сменить тариф.',
+  ].filter(Boolean).join(' ')
+}
+
 // Значок уровня тарифа — 4 столбика, закрашены по уровню (макет 18).
 export function PlanBars({ plan, size = 18 }: { plan: Plan; size?: number }) {
   const level = PLAN_ORDER.indexOf(plan) + 1

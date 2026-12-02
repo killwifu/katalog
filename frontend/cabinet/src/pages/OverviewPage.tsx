@@ -7,7 +7,7 @@ import { useSegThumb } from '../lib/useSegThumb'
 import { api, type Billing, type Shop } from '../api'
 import { ChartIcon, Icon } from '../lib/icons'
 import { InlineError } from '../lib/InlineError'
-import { PaidLock, PLAN_NAMES } from '../lib/plans'
+import { PaidLock, PLAN_NAMES, quotaRemovalAdvice } from '../lib/plans'
 import { plural } from '../lib/uploadRun'
 import { useShop } from './AppLayout'
 import { ShareDialog } from './ShareDialog'
@@ -43,8 +43,7 @@ export function OverviewPage() {
     rows.reduce((n, d) => n + d[key], 0)
 
   const photos = billing.data?.usage.photos
-  // Корзина в блоке хранилища: удалённое продолжает занимать место, и без
-  // этой строки продавец у лимита не понимает, куда оно делось.
+  // Фото в «Удаленном» продолжают занимать объём хранилища.
   const trashPhotos = billing.data?.usage.trash_photos ?? 0
   const trashBytes = billing.data?.usage.trash_bytes ?? 0
   const num = (n: number) => n.toLocaleString('ru-RU')
@@ -219,15 +218,17 @@ export function OverviewPage() {
               </b>
             )}
             <p>
-              Новые фото не загрузятся. Удалите лишние фото и очистите «Удаленное» или смените тариф.
+              Новые фото не загрузятся. {quotaRemovalAdvice(photosFull, gbFull)}
             </p>
             <div className="alert__actions">
               <Link to="/billing" className="btn btn--primary btn--pill">
                 Сменить тариф
               </Link>
-              <Link to="/trash" className="btn btn--ghost btn--pill">
-                Открыть Удаленное
-              </Link>
+              {gbFull && (
+                <Link to="/trash" className="btn btn--ghost btn--pill">
+                  Открыть Удаленное
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -336,7 +337,7 @@ export function OverviewPage() {
           )}
           {unit === 'gb' && gbNear && (
             <p className="ov__note ov__note--warn">
-              Осталось {size(bytesLeft)} — удалите лишние фото или смените тариф
+              Осталось {size(bytesLeft)} — проверьте «Удаленное» или смените тариф
             </p>
           )}
           {/* Подсказка о лимите в другой единице: продавец смотрит на фото

@@ -13,7 +13,7 @@ import {
 } from '../api'
 import { Icon } from '../lib/icons'
 import { Portal } from '../lib/Portal'
-import { PLAN_FEATURES, PLAN_NAMES, PLAN_ORDER, PLAN_TAGLINES, PlanBars } from '../lib/plans'
+import { PLAN_FEATURES, PLAN_NAMES, PLAN_ORDER, PLAN_TAGLINES, PlanBars, quotaRemovalAdvice } from '../lib/plans'
 import { useDialogClose } from '../lib/useDialogClose'
 import { plural } from '../lib/uploadRun'
 import { useShop } from './AppLayout'
@@ -143,7 +143,7 @@ export function BillingPage() {
     if (!b || !wanted.plan || wantedDone.current) return
     wantedDone.current = true
     history.replaceState(null, '', location.pathname)
-    if (!trialActive && !(wanted.plan === 'pro' && b.trial_available)) {
+    if ((!trialActive || wanted.plan === 'free') && !(wanted.plan === 'pro' && b.trial_available)) {
       choose.mutate({ plan: wanted.plan, period: wanted.year ? 'year' : 'month' })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -292,7 +292,7 @@ export function BillingPage() {
             b={b}
             paid={paid}
             year={year}
-            busy={busy || trialActive}
+            busy={busy || (trialActive && id !== 'free')}
             onPick={() => pick(id)}
             onTrial={() => trial.mutate()}
           />
@@ -322,7 +322,7 @@ export function BillingPage() {
           b={b}
           title={`Перейти на «${PLAN_NAMES[ask.quote.plan]}»?`}
           target={ask.quote.plan}
-          text={downText(b, ask.quote)}
+          text={downText(b, ask.quote, trialActive)}
           stay={`Остаться на «${PLAN_NAMES[b.plan]}»`}
           confirm={`Перейти на «${PLAN_NAMES[ask.quote.plan]}»`}
           pending={pay.isPending}
@@ -360,10 +360,11 @@ export function BillingPage() {
   )
 }
 
-function downText(b: Billing, q: BillingQuote): string {
+function downText(b: Billing, q: BillingQuote, trialActive: boolean): string {
   const until = date(q.period_end)
   const cur = PLAN_NAMES[b.plan]
   if (q.plan === 'free') {
+    if (trialActive) return `Пробный период «${cur}» продлится до ${until}. Затем автоматически включится «Бесплатный».`
     return `«${cur}» продолжит работать до ${until} — оплаченные дни не пропадут. С ${until} включится «Бесплатный», списаний больше не будет.`
   }
   const price = b.plans.find((p) => p.id === q.plan)!
@@ -771,7 +772,7 @@ function PayDialog({
 }
 
 // Переход ниже и отключение автопродления: что продавец потеряет. Пункт про
-// лимит — только если загружено больше лимита нового тарифа (заметка макета).
+// лимит — если хотя бы одна квота нового тарифа исчерпана.
 function ChangeDialog({
   b,
   title,
@@ -795,14 +796,16 @@ function ChangeDialog({
 }) {
   const lim = b.plans.find((p) => p.id === target)!
   const items: { warn?: boolean; text: string }[] = []
+  const photoLimitReached = b.usage.photos >= lim.max_photos
+  const storageLimitReached = b.usage.storage_used >= lim.max_storage
   const reached = [
-    b.usage.photos >= lim.max_photos && `${num(b.usage.photos)} из ${num(lim.max_photos)} фото`,
-    b.usage.storage_used >= lim.max_storage && `${size(b.usage.storage_used)} из ${size(lim.max_storage)}`,
+    photoLimitReached && `${num(b.usage.photos)} из ${num(lim.max_photos)} фото`,
+    storageLimitReached && `${size(b.usage.storage_used)} из ${size(lim.max_storage)}`,
   ].filter(Boolean)
   if (reached.length > 0) {
     items.push({
       warn: true,
-      text: `Достигнут лимит тарифа «${PLAN_NAMES[target]}»: ${reached.join(' и ')}. Опубликованные альбомы и фото останутся доступны покупателям. Чтобы загрузить новые фото, удалите лишние и очистите «Удаленное» или смените тариф.`,
+      text: `Достигнут лимит тарифа «${PLAN_NAMES[target]}»: ${reached.join(' и ')}. Опубликованные альбомы и фото останутся доступны покупателям. ${quotaRemovalAdvice(photoLimitReached, storageLimitReached)}`,
     })
   }
   if (target === 'free') {
