@@ -71,6 +71,12 @@ export function BillingPage() {
   const [returned] = useState(() => new URLSearchParams(location.search).get('payment'))
   // «Сейчас» фиксируется при открытии страницы: счёт идёт на дни.
   const [now] = useState(() => Date.now())
+  const current = billing.data
+  const sub = current?.subscription
+  const paid = sub != null && sub.status !== 'expired' && sub.plan === current?.plan &&
+    new Date(sub.period_end).getTime() > now
+  const trialActive = !paid && current?.trial_ends_at != null && current.plan !== 'free' &&
+    new Date(current.trial_ends_at).getTime() > now
   const [waitUntil, setWaitUntil] = useState(now + 60_000)
   const [waitExpired, setWaitExpired] = useState(false)
   const payments = useQuery({
@@ -137,7 +143,7 @@ export function BillingPage() {
     if (!b || !wanted.plan || wantedDone.current) return
     wantedDone.current = true
     history.replaceState(null, '', location.pathname)
-    if (!(wanted.plan === 'pro' && b.trial_available)) {
+    if (!trialActive && !(wanted.plan === 'pro' && b.trial_available)) {
       choose.mutate({ plan: wanted.plan, period: wanted.year ? 'year' : 'month' })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -163,10 +169,6 @@ export function BillingPage() {
 
   const b = billing.data
   const period: BillingPeriod = year ? 'year' : 'month'
-  const sub = b.subscription
-  // Идёт оплаченный период подписки (а не пробный и не Бесплатный).
-  const paid = sub !== null && sub.status !== 'expired' && sub.plan === b.plan && new Date(sub.period_end).getTime() > now
-  const trialActive = !paid && b.plan !== 'free' && b.trial_ends_at !== null && new Date(b.trial_ends_at).getTime() > now
   const busy = choose.isPending || pay.isPending
   const pick = (plan: Plan, p: BillingPeriod = period) => {
     setError('')
@@ -290,7 +292,7 @@ export function BillingPage() {
             b={b}
             paid={paid}
             year={year}
-            busy={busy || (trialActive && id !== 'free')}
+            busy={busy || trialActive}
             onPick={() => pick(id)}
             onTrial={() => trial.mutate()}
           />
@@ -302,8 +304,8 @@ export function BillingPage() {
       <Compare b={b} year={year} />
 
       <p className="bill__foot">
-        Оплата через ЮKassa. Тариф включается сразу после подтверждения платежа — обычно в течение минуты. При
-        переходе на бесплатный тариф пароли на альбомах сохранятся, но изменить или снять их не получится.
+        Новая покупка тарифа — разовый платёж через ЮKassa. Тариф включается после подтверждения платежа.
+        При переходе на бесплатный тариф пароли на альбомах сохранятся, но изменить или снять их не получится.
       </p>
 
       {ask?.type === 'pay' && (
@@ -407,7 +409,7 @@ function CurrentState({
           {price} · {sub.auto_renew ? 'следующее списание' : 'действует до'} {date(sub.period_end)}
         </p>
         <p className={`bill__dot ${sub.auto_renew ? 'bill__dot--ok' : ''}`}>
-          {sub.auto_renew ? 'Автопродление включено' : 'Автопродление отключено'}
+          {sub.auto_renew ? 'Автопродление включено' : sub.can_resume ? 'Автопродление отключено' : 'Разовая оплата'}
         </p>
         {sub.next_plan && sub.auto_renew && (
           <p className="bill__line">
@@ -793,10 +795,14 @@ function ChangeDialog({
 }) {
   const lim = b.plans.find((p) => p.id === target)!
   const items: { warn?: boolean; text: string }[] = []
-  if (b.usage.photos > lim.max_photos || b.usage.storage_used > lim.max_storage) {
+  const reached = [
+    b.usage.photos >= lim.max_photos && `${num(b.usage.photos)} из ${num(lim.max_photos)} фото`,
+    b.usage.storage_used >= lim.max_storage && `${size(b.usage.storage_used)} из ${size(lim.max_storage)}`,
+  ].filter(Boolean)
+  if (reached.length > 0) {
     items.push({
       warn: true,
-      text: `У вас ${num(b.usage.photos)} фото и ${size(b.usage.storage_used)} — больше лимита «${PLAN_NAMES[target]}» (${num(lim.max_photos)} фото и ${size(lim.max_storage)}). Загруженное останется, но новые фото загрузить не получится, пока не удалите лишние.`,
+      text: `Достигнут лимит тарифа «${PLAN_NAMES[target]}»: ${reached.join(' и ')}. Опубликованные альбомы и фото останутся доступны покупателям. Чтобы загрузить новые фото, удалите лишние и очистите «Удаленное» или смените тариф.`,
     })
   }
   if (target === 'free') {
@@ -859,7 +865,7 @@ function HistoryDialog({ payments, onClose }: { payments: Payment[] | undefined;
         <div className="bmodal__headrow">
           <div>
             <h2>История платежей</h2>
-            <p className="bmodal__lead">Все списания по подписке — новые сверху.</p>
+            <p className="bmodal__lead">Все платежи — новые сверху.</p>
           </div>
           <button className="bmodal__x" onClick={onClose} aria-label="Закрыть">
             <Icon as={X} />

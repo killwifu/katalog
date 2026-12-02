@@ -368,6 +368,7 @@ select.inp:disabled { background-color: var(--color-surface-alt); }
   .au__top p { font-size: 14px; line-height: 20px; }
   .au__body { padding: 24px 18px; }
   .au__card { padding: 24px; border-radius: 20px; }
+  .au__card h1 { font-size: 24px; line-height: 30px; }
   .au-inp input { font-size: 16px; }
 }
 @media (min-width: 601px) {
@@ -1189,6 +1190,7 @@ button.alcard__edit { cursor: pointer; padding: 0; min-height: 0; }
 /* Обзор на телефоне (макет 09 · Mobile). */
 .ov__until { display: none; }
 @media (max-width: 640px) {
+  .ov { font-family: var(--font-nav); }
   .ov__row > section + section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--color-line); }
   .ov__until { display: inline; margin-left: auto; font-size: var(--text-sm); color: var(--color-ink-3); }
   .ov__until b { font-size: 17px; font-weight: 600; color: var(--color-brand); }
@@ -1969,7 +1971,7 @@ p[role='status'].hint { display: flex; align-items: center; gap: 6px; }
 @media (min-width: 641px) {
   /* Шире и выше макета (правка 9 из списка 26.10): в низком окне списку
      категорий у папки было негде раскрыться. */
-  .modal.modal--upload { max-width: 920px; min-height: min(680px, calc(100vh / var(--zoom, 1) - 48px)); gap: 20px; padding: 24px 28px; }
+  .modal.modal--upload { max-width: 1048.8px; min-height: min(680px, calc(100vh / var(--zoom, 1) - 48px)); gap: 20px; padding: 24px 28px; }
   .modal--upload .modal__foot { margin-top: auto; }
   .modal--upload .modal__head h2 { line-height: 28px; }
   .modal--upload .modal__head { align-items: center; }
@@ -2190,9 +2192,11 @@ p[role='status'].hint { display: flex; align-items: center; gap: 6px; }
 .acct__menu button:hover { background: var(--color-surface-alt); }
 .acct__legal { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--color-line); }
 .app__top .acct__btn[aria-expanded="true"] { background: #F1F0EC; }
-/* «Поделиться витриной» (09): в макете — по центру экрана (в отличие от окон
-   10–14, которые по центру контента); заголовок с трекингом −0.3, иконка 16. */
-@media (min-width: 860px) { .app .modal__back:has(.modal--share) { padding-left: 20px; } }
+/* На десктопе окно шаринга центрируется по экрану, на планшете — по контенту. */
+@media (min-width: 1200px) { .app .modal__back:has(.modal--share) { padding-left: 20px; } }
+@media (max-width: 640px) {
+  .modal__back:has(.modal--share) { padding-inline: 16px; }
+}
 @media (min-width: 641px) {
   .modal--share .modal__head h2 { letter-spacing: -0.3px; }
   .modal--share .share__main .btn .lucide { width: 16px; height: 16px; }
