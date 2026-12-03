@@ -24,7 +24,7 @@ const WM_COLORS = [
   { hex: '#90908A', name: 'Серый' },
 ]
 
-const PROVIDER_NAMES = { yandex: 'Яндекс', vk: 'VK' } as const
+const PROVIDER_NAMES = { yandex: 'Яндекс', vk: 'VK ID', mailru: 'Mail.ru' } as const
 type Provider = keyof typeof PROVIDER_NAMES
 
 export function SettingsPage() {
@@ -40,7 +40,7 @@ export function SettingsPage() {
   const [email, setEmail] = useState<string | null>(null)
   const [emailPassword, setEmailPassword] = useState('')
   const [phone, setPhone] = useState<string | null>(null)
-  // Вернулись после «Подключить» Яндекс/VK: ?oauth_linked= или ?oauth_error=.
+  // Вернулись после «Подключить»: ?oauth_linked= или ?oauth_error=.
   const [oauthBack] = useState(() => new URLSearchParams(location.search))
   const [error, setError] = useState(() =>
     oauthBack.get('oauth_error') === 'taken'
@@ -668,6 +668,7 @@ function SocialBlock({ user }: { user: User }) {
   const options = useAuthOptions()
   const linked = new Map<string, string | null>((user.identities ?? []).map((i) => [i.provider, i.label]))
   const available = new Set<string>(options.data?.providers)
+  if (available.has('mailru') && linked.has('vk')) linked.set('mailru', 'Через VK ID')
   const createdVia = user.has_password === false ? user.identities?.[0]?.provider : undefined
   const others = socialProviders.filter(({ id }) => available.has(id) && !linked.has(id)).map(({ name }) => name)
   return (
@@ -682,7 +683,7 @@ function SocialBlock({ user }: { user: User }) {
               <small>{linked.has(id) ? (linked.get(id) ?? 'Подключён') : available.has(id) ? 'Не подключён' : 'Пока недоступен'}</small>
             </span>
             {linked.has(id) ? (
-              <em className="ocs__on">Подключён</em>
+              <em className="ocs__on">{id === 'mailru' ? 'Доступен' : 'Подключён'}</em>
             ) : available.has(id) ? (
               <a className="ocs__ghost" href={`/api/v1/auth/oauth/${id}/start?link=1`}>
                 Подключить

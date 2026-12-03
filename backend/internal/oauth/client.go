@@ -54,6 +54,11 @@ func (c Client) AuthorizationURL(name, state, verifier string) string {
 	if p.Scope != "" {
 		v.Set("scope", p.Scope)
 	}
+	// Mail is an additional sign-in method of the VK ID app.
+	if name == "mailru" {
+		v.Set("provider", "mail_ru")
+		v.Set("prompt", "login")
+	}
 	sep := "?"
 	if strings.Contains(p.AuthURL, "?") {
 		sep = "&"
@@ -66,7 +71,7 @@ func (c Client) Exchange(ctx context.Context, exchange identity.OAuthExchange) (
 	switch exchange.Provider {
 	case "yandex":
 		return yandexProfile(ctx, p, exchange.Code, exchange.Verifier)
-	case "vk":
+	case "vk", "mailru":
 		return vkProfile(ctx, p, exchange.Code, exchange.Verifier, exchange.DeviceID, exchange.State, c.redirectURI(exchange.Provider))
 	}
 	return identity.OAuthProfile{}, nil
@@ -81,12 +86,12 @@ func oauthJSON(req *http.Request, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: status %d", req.URL.Host, resp.StatusCode)
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: status %d: %.200s", req.URL.Host, resp.StatusCode, body)
 	}
 	return json.Unmarshal(body, out)
 }
@@ -129,12 +134,20 @@ func vkProfile(ctx context.Context, p config.OAuthProvider, code, verifier, devi
 	var tok struct {
 		AccessToken string `json:"access_token"`
 		UserID      int64  `json:"user_id"`
+		State       string `json:"state"`
 	}
-	if err := oauthJSON(postForm(ctx, p.TokenURL, url.Values{
+	form := url.Values{
 		"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier},
 		"client_id": {p.ClientID}, "device_id": {deviceID}, "redirect_uri": {redirectURI}, "state": {state},
-	}), &tok); err != nil {
+	}
+	if p.ClientSecret != "" {
+		form.Set("service_token", p.ClientSecret)
+	}
+	if err := oauthJSON(postForm(ctx, p.TokenURL, form), &tok); err != nil {
 		return identity.OAuthProfile{}, fmt.Errorf("token: %w", err)
+	}
+	if tok.State != state || tok.AccessToken == "" {
+		return identity.OAuthProfile{}, fmt.Errorf("VK ID token response has invalid state or missing access token")
 	}
 	var info struct {
 		User struct {

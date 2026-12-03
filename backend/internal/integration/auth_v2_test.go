@@ -29,9 +29,11 @@ type fakeOAuth struct {
 }
 
 type fakeGrant struct {
-	challenge string
-	subject   string
-	email     string
+	challenge   string
+	subject     string
+	email       string
+	redirectURI string
+	state       string
 }
 
 func newFakeOAuth() *fakeOAuth {
@@ -43,7 +45,10 @@ func newFakeOAuth() *fakeOAuth {
 		g, ok := f.codes[r.Form.Get("code")]
 		delete(f.codes, r.Form.Get("code"))
 		sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
-		if !ok || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
+		if !ok || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge ||
+			(g.redirectURI != "" && (r.Form.Get("redirect_uri") != g.redirectURI ||
+				r.Form.Get("state") != g.state || r.Form.Get("device_id") != "dev1" ||
+				r.Form.Get("client_id") != "vk-id" || r.Form.Get("service_token") != "vk-service-test")) {
 			f.mu.Unlock()
 			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
 			return
@@ -51,7 +56,7 @@ func newFakeOAuth() *fakeOAuth {
 		tok := "at-" + r.Form.Get("code")
 		f.toks[tok] = g
 		f.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "user_id": 42})
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "user_id": 42, "state": g.state})
 	}
 	mux.HandleFunc("POST /yandex/token", token)
 	mux.HandleFunc("POST /vk/token", token)
@@ -81,11 +86,13 @@ func newFakeOAuth() *fakeOAuth {
 }
 
 func (f *fakeOAuth) providers() map[string]config.OAuthProvider {
+	vk := config.OAuthProvider{ClientID: "vk-id", ClientSecret: "vk-service-test", AuthURL: f.srv.URL + "/vk/authorize",
+		TokenURL: f.srv.URL + "/vk/token", UserInfoURL: f.srv.URL + "/vk/userinfo"}
 	return map[string]config.OAuthProvider{
 		"yandex": {ClientID: "ya-id", ClientSecret: "ya-secret", AuthURL: f.srv.URL + "/yandex/authorize",
 			TokenURL: f.srv.URL + "/yandex/token", UserInfoURL: f.srv.URL + "/yandex/info"},
-		"vk": {ClientID: "vk-id", AuthURL: f.srv.URL + "/vk/authorize",
-			TokenURL: f.srv.URL + "/vk/token", UserInfoURL: f.srv.URL + "/vk/userinfo"},
+		"vk":     vk,
+		"mailru": vk,
 	}
 }
 
@@ -128,11 +135,34 @@ func oauthLogin(t *testing.T, c *client, provider, query, subject, email string,
 	if q.Get("code_challenge_method") != "S256" || q.Get("state") == "" || q.Get("client_id") == "" {
 		t.Fatalf("authorize url без PKCE/state: %s", loc)
 	}
+	if q.Has("service_token") {
+		t.Fatal("VK ID service token must not be sent to the browser")
+	}
+	grant := fakeGrant{challenge: q.Get("code_challenge"), subject: subject, email: email}
+	if provider == "vk" || provider == "mailru" {
+		grant.redirectURI, grant.state = q.Get("redirect_uri"), q.Get("state")
+		if loc.Path != "/vk/authorize" || !strings.HasSuffix(grant.redirectURI, "/api/v1/auth/oauth/"+provider+"/callback") {
+			t.Fatalf("expected VK ID endpoint and %s callback, got %s", provider, loc)
+		}
+	}
+	if provider == "mailru" && (q.Get("provider") != "mail_ru" || q.Get("prompt") != "login") {
+		t.Fatalf("expected Mail login in VK ID, got %s", loc)
+	}
 	code := fmt.Sprintf("code-%d", clientSeq.Add(1))
 	env.oauth.mu.Lock()
-	env.oauth.codes[code] = fakeGrant{challenge: q.Get("code_challenge"), subject: subject, email: email}
+	env.oauth.codes[code] = grant
 	env.oauth.mu.Unlock()
-	cb := get("/api/v1/auth/oauth/" + provider + "/callback?code=" + code + "&state=" + q.Get("state") + "&device_id=dev1")
+	callback := url.Values{"code": {code}, "state": {q.Get("state")}, "device_id": {"dev1"}}
+	if provider == "mailru" {
+		payload, err := json.Marshal(map[string]string{
+			"type": "code_v2", "code": code, "state": q.Get("state"), "device_id": "dev1",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		callback = url.Values{"payload": {string(payload)}}
+	}
+	cb := get("/api/v1/auth/oauth/" + provider + "/callback?" + callback.Encode())
 	if cb.StatusCode != http.StatusFound {
 		t.Fatalf("callback: status %d", cb.StatusCode)
 	}
@@ -322,7 +352,7 @@ func TestAuthOptions(t *testing.T) {
 		Prices    map[string]map[string]int64 `json:"prices"`
 	}
 	newClient(t).mustJSON("GET", "/api/v1/auth/options", nil, http.StatusOK, &out)
-	if strings.Join(out.Providers, ",") != "yandex,vk" {
+	if strings.Join(out.Providers, ",") != "yandex,vk,mailru" {
 		t.Fatalf("providers: %v", out.Providers)
 	}
 	if out.Prices["standard"]["month"] != 39000 || out.Prices["standard"]["year"] != 351000 {
@@ -333,7 +363,7 @@ func TestAuthOptions(t *testing.T) {
 // Вход через провайдера: новый аккаунт сразу с подтверждённой почтой;
 // повторный вход — тот же аккаунт; тариф с лендинга доезжает до кабинета.
 func TestOAuthNewUser(t *testing.T) {
-	for _, provider := range []string{"yandex", "vk"} {
+	for _, provider := range []string{"yandex", "vk", "mailru"} {
 		t.Run(provider, func(t *testing.T) {
 			c := newClient(t)
 			email := uniqueEmail()
@@ -364,6 +394,48 @@ func TestOAuthNewUser(t *testing.T) {
 			}
 			if savedRegistration(t, email) != saved {
 				t.Fatal("login changed the registration receipt")
+			}
+		})
+	}
+}
+
+func TestOAuthMailLinksExistingAccount(t *testing.T) {
+	owner := newClient(t)
+	user := registerUser(owner)
+	subject := fmt.Sprintf("mail-link-%d", clientSeq.Add(1))
+	if loc := oauthLogin(t, owner, "mailru", "?link=1", subject, uniqueEmail()); loc != "/app/settings?oauth_linked=mailru#account" {
+		t.Fatalf("redirect after linking: %q", loc)
+	}
+	again := newClient(t)
+	if loc := oauthLogin(t, again, "mailru", "", subject, uniqueEmail()); loc != "/app/" {
+		t.Fatalf("redirect after signing in: %q", loc)
+	}
+	var me meJSON
+	again.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &me)
+	if me.ID != user.ID {
+		t.Fatalf("login returned %s, expected the linked account %s", me.ID, user.ID)
+	}
+}
+
+func TestOAuthVKAndMailShareIdentity(t *testing.T) {
+	for _, pair := range [][2]string{{"vk", "mailru"}, {"mailru", "vk"}} {
+		t.Run(pair[0], func(t *testing.T) {
+			subject := fmt.Sprintf("vk-shared-%d", clientSeq.Add(1))
+			first := newClient(t)
+			if loc := oauthLogin(t, first, pair[0], "", subject, "", map[string]any{"offer_accepted": true}); loc != "/app/" {
+				t.Fatalf("registration redirect: %q", loc)
+			}
+			var owner meJSON
+			first.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &owner)
+
+			again := newClient(t)
+			if loc := oauthLogin(t, again, pair[1], "", subject, uniqueEmail()); loc != "/app/" {
+				t.Fatalf("sign-in redirect via %s: %q", pair[1], loc)
+			}
+			var me meJSON
+			again.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &me)
+			if me.ID != owner.ID || me.Email != nil {
+				t.Fatalf("other sign-in method returned a different account: %+v", me)
 			}
 		})
 	}

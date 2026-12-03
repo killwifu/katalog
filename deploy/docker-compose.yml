@@ -113,10 +113,12 @@ services:
       BILLING_RETURN_URL: ${BILLING_RETURN_URL:-http://localhost/app/billing}
       SITE_URL: ${SITE_URL:-http://localhost}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      # Вход через Яндекс / VK: без ключей кнопки провайдера нет.
+      # Вход через Яндекс ID и VK ID, включая Mail.
       OAUTH_YANDEX_CLIENT_ID: ${OAUTH_YANDEX_CLIENT_ID:-}
       OAUTH_YANDEX_CLIENT_SECRET: ${OAUTH_YANDEX_CLIENT_SECRET:-}
       OAUTH_VK_CLIENT_ID: ${OAUTH_VK_CLIENT_ID:-}
+      OAUTH_VK_SERVICE_TOKEN: ${OAUTH_VK_SERVICE_TOKEN:-}
+      OAUTH_VK_MAIL_ENABLED: ${OAUTH_VK_MAIL_ENABLED:-false}
       STOP_WORDS: ${STOP_WORDS:-}
       AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-20}
       PUBLIC_RATE_LIMIT: ${PUBLIC_RATE_LIMIT:-300}
