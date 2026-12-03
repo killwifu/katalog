@@ -47,7 +47,8 @@ func newFakeOAuth() *fakeOAuth {
 		sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
 		if !ok || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge ||
 			(g.redirectURI != "" && (r.Form.Get("redirect_uri") != g.redirectURI ||
-				r.Form.Get("state") != g.state || r.Form.Get("device_id") != "dev1" || r.Form.Get("client_id") != "vk-id")) {
+				r.Form.Get("state") != g.state || r.Form.Get("device_id") != "dev1" ||
+				r.Form.Get("client_id") != "vk-id" || r.Form.Get("service_token") != "vk-service-test")) {
 			f.mu.Unlock()
 			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
 			return
@@ -55,7 +56,7 @@ func newFakeOAuth() *fakeOAuth {
 		tok := "at-" + r.Form.Get("code")
 		f.toks[tok] = g
 		f.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "user_id": 42})
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "user_id": 42, "state": g.state})
 	}
 	mux.HandleFunc("POST /yandex/token", token)
 	mux.HandleFunc("POST /vk/token", token)
@@ -85,7 +86,7 @@ func newFakeOAuth() *fakeOAuth {
 }
 
 func (f *fakeOAuth) providers() map[string]config.OAuthProvider {
-	vk := config.OAuthProvider{ClientID: "vk-id", AuthURL: f.srv.URL + "/vk/authorize",
+	vk := config.OAuthProvider{ClientID: "vk-id", ClientSecret: "vk-service-test", AuthURL: f.srv.URL + "/vk/authorize",
 		TokenURL: f.srv.URL + "/vk/token", UserInfoURL: f.srv.URL + "/vk/userinfo"}
 	return map[string]config.OAuthProvider{
 		"yandex": {ClientID: "ya-id", ClientSecret: "ya-secret", AuthURL: f.srv.URL + "/yandex/authorize",
@@ -134,6 +135,9 @@ func oauthLogin(t *testing.T, c *client, provider, query, subject, email string,
 	if q.Get("code_challenge_method") != "S256" || q.Get("state") == "" || q.Get("client_id") == "" {
 		t.Fatalf("authorize url без PKCE/state: %s", loc)
 	}
+	if q.Has("service_token") {
+		t.Fatal("VK ID service token must not be sent to the browser")
+	}
 	grant := fakeGrant{challenge: q.Get("code_challenge"), subject: subject, email: email}
 	if provider == "vk" || provider == "mailru" {
 		grant.redirectURI, grant.state = q.Get("redirect_uri"), q.Get("state")
@@ -148,7 +152,17 @@ func oauthLogin(t *testing.T, c *client, provider, query, subject, email string,
 	env.oauth.mu.Lock()
 	env.oauth.codes[code] = grant
 	env.oauth.mu.Unlock()
-	cb := get("/api/v1/auth/oauth/" + provider + "/callback?code=" + code + "&state=" + q.Get("state") + "&device_id=dev1")
+	callback := url.Values{"code": {code}, "state": {q.Get("state")}, "device_id": {"dev1"}}
+	if provider == "mailru" {
+		payload, err := json.Marshal(map[string]string{
+			"type": "code_v2", "code": code, "state": q.Get("state"), "device_id": "dev1",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		callback = url.Values{"payload": {string(payload)}}
+	}
+	cb := get("/api/v1/auth/oauth/" + provider + "/callback?" + callback.Encode())
 	if cb.StatusCode != http.StatusFound {
 		t.Fatalf("callback: status %d", cb.StatusCode)
 	}
@@ -400,6 +414,30 @@ func TestOAuthMailLinksExistingAccount(t *testing.T) {
 	again.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &me)
 	if me.ID != user.ID {
 		t.Fatalf("login returned %s, expected the linked account %s", me.ID, user.ID)
+	}
+}
+
+func TestOAuthVKAndMailShareIdentity(t *testing.T) {
+	for _, pair := range [][2]string{{"vk", "mailru"}, {"mailru", "vk"}} {
+		t.Run(pair[0], func(t *testing.T) {
+			subject := fmt.Sprintf("vk-shared-%d", clientSeq.Add(1))
+			first := newClient(t)
+			if loc := oauthLogin(t, first, pair[0], "", subject, "", map[string]any{"offer_accepted": true}); loc != "/app/" {
+				t.Fatalf("registration redirect: %q", loc)
+			}
+			var owner meJSON
+			first.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &owner)
+
+			again := newClient(t)
+			if loc := oauthLogin(t, again, pair[1], "", subject, uniqueEmail()); loc != "/app/" {
+				t.Fatalf("sign-in redirect via %s: %q", pair[1], loc)
+			}
+			var me meJSON
+			again.mustJSON("GET", "/api/v1/auth/me", nil, http.StatusOK, &me)
+			if me.ID != owner.ID || me.Email != nil {
+				t.Fatalf("other sign-in method returned a different account: %+v", me)
+			}
+		})
 	}
 }
 

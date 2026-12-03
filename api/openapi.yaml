@@ -489,6 +489,10 @@ paths:
         - { name: code, in: query, schema: { type: string } }
         - { name: state, in: query, schema: { type: string } }
         - { name: device_id, in: query, schema: { type: string }, description: VK ID и Mail.ru }
+        - name: payload
+          in: query
+          schema: { type: string }
+          description: Альтернативный callback VK ID и Mail.ru. JSON с type=code_v2, code, state и device_id.
       responses:
         "302": { description: Редирект в кабинет, на завершение регистрации или на вход }
 
@@ -2965,7 +2969,7 @@ components:
             type: object
             required: [provider, label]
             properties:
-              provider: { type: string, enum: [yandex, vk, mailru] }
+              provider: { type: string, enum: [yandex, vk], description: Вход через Mail.ru использует привязку VK ID }
               label: { type: [string, "null"], description: Логин или имя у провайдера }
 
     ShopStats:

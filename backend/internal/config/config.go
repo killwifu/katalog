@@ -163,13 +163,14 @@ func Load() Config {
 			UserInfoURL:  "https://login.yandex.ru/info?format=json",
 			Scope:        "login:email login:info",
 		},
-		// VK ID (OAuth 2.1, PKCE обязателен, секрет не нужен).
+		// VK ID (OAuth 2.1 с обязательным PKCE).
 		"vk": {
-			ClientID:    os.Getenv("OAUTH_VK_CLIENT_ID"),
-			AuthURL:     "https://id.vk.com/authorize",
-			TokenURL:    "https://id.vk.com/oauth2/auth",
-			UserInfoURL: "https://id.vk.com/oauth2/user_info",
-			Scope:       "email",
+			ClientID:     os.Getenv("OAUTH_VK_CLIENT_ID"),
+			ClientSecret: os.Getenv("OAUTH_VK_SERVICE_TOKEN"),
+			AuthURL:      "https://id.vk.ru/authorize",
+			TokenURL:     "https://id.vk.ru/oauth2/auth",
+			UserInfoURL:  "https://id.vk.ru/oauth2/user_info",
+			Scope:        "email",
 		},
 	}
 	if os.Getenv("OAUTH_VK_MAIL_ENABLED") == "true" {

@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -80,17 +82,14 @@ func (a *API) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		fail(nil)
 		return
 	}
-	q := r.URL.Query()
-	state := q.Get("state")
+	input, ok := oauthCallbackInput(name, r.URL.Query())
 	cookie, err := r.Cookie(oauthStateCookie)
-	if state == "" || err != nil || cookie.Value != state {
+	if !ok || input.State == "" || err != nil || cookie.Value != input.State {
 		fail(nil)
 		return
 	}
 	a.setOAuthStateCookie(w, "", -1)
-	result, err := a.Identity.FinishOAuth(r.Context(), identity.OAuthCallbackInput{
-		Provider: name, State: state, Code: q.Get("code"), DeviceID: q.Get("device_id"),
-	})
+	result, err := a.Identity.FinishOAuth(r.Context(), input)
 	if result.Linking {
 		switch {
 		case err == nil:
@@ -118,6 +117,31 @@ func (a *API) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		a.setSessionCookies(w, result.Session)
 		http.Redirect(w, r, oauthCabinetURL(result.Intent), http.StatusFound)
 	}
+}
+
+// VK ID documents both flat callback parameters and a JSON payload for web.
+func oauthCallbackInput(name string, q url.Values) (identity.OAuthCallbackInput, bool) {
+	input := identity.OAuthCallbackInput{
+		Provider: name, State: q.Get("state"), Code: q.Get("code"), DeviceID: q.Get("device_id"),
+	}
+	payload, present := q["payload"]
+	if !present || (name != "vk" && name != "mailru") {
+		return input, true
+	}
+	if len(payload) != 1 || q.Has("state") || q.Has("code") || q.Has("device_id") {
+		return input, false
+	}
+	var data struct {
+		Type     string `json:"type"`
+		State    string `json:"state"`
+		Code     string `json:"code"`
+		DeviceID string `json:"device_id"`
+	}
+	if err := json.Unmarshal([]byte(payload[0]), &data); err != nil || data.Type != "code_v2" {
+		return input, false
+	}
+	input.State, input.Code, input.DeviceID = data.State, data.Code, data.DeviceID
+	return input, input.State != "" && input.Code != "" && input.DeviceID != ""
 }
 
 func oauthCabinetURL(intent identity.SignupIntent) string {

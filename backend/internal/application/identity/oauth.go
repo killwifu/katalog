@@ -196,7 +196,16 @@ func (s *Service) CompleteOAuthSignup(ctx context.Context, token string, choices
 	return result, err
 }
 
+// Mail sign-in returns the same VK ID subject as the VK sign-in route.
+func oauthIdentityProvider(provider string) string {
+	if provider == "mailru" {
+		return "vk"
+	}
+	return provider
+}
+
 func (s *Service) linkOAuth(ctx context.Context, provider string, profile OAuthProfile, userID uuid.UUID) error {
+	provider = oauthIdentityProvider(provider)
 	uid, err := s.Repository.FindIdentity(ctx, provider, profile.Subject)
 	switch {
 	case err == nil && uid == userID:
@@ -209,10 +218,18 @@ func (s *Service) linkOAuth(ctx context.Context, provider string, profile OAuthP
 	if err := s.Repository.AddIdentity(ctx, provider, profile, userID); err != nil {
 		return fmt.Errorf("oauth link: create identity: %w", err)
 	}
+	uid, err = s.Repository.FindIdentity(ctx, provider, profile.Subject)
+	if err != nil {
+		return fmt.Errorf("oauth link: verify identity owner: %w", err)
+	}
+	if uid != userID {
+		return ErrIdentityTaken
+	}
 	return nil
 }
 
 func (s *Service) oauthUser(ctx context.Context, provider string, profile OAuthProfile, consent *RegistrationReceipt) (User, error) {
+	provider = oauthIdentityProvider(provider)
 	uid, err := s.Repository.FindIdentity(ctx, provider, profile.Subject)
 	if err == nil {
 		return s.Repository.FindUser(ctx, uid)

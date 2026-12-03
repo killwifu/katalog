@@ -122,7 +122,7 @@ export type User = {
   // Телефон для связи по вопросам аккаунта (Настройки · «Личные данные»).
   phone?: string | null
   // Подключённые входы через соцсети; label — логин Яндекса или имя в VK.
-  identities?: { provider: 'yandex' | 'vk' | 'mailru'; label: string | null }[]
+  identities?: { provider: 'yandex' | 'vk'; label: string | null }[]
 }
 
 // Тариф, с которым продавец пришёл на регистрацию (см. lib/signupIntent).
