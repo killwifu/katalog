@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, errorText, type ShopContacts } from '../api'
+import avitoLogo from '../assets/contacts/avito.png'
+import maxLogo from '../assets/contacts/max.png'
+import telegramLogo from '../assets/contacts/telegram.png'
+import whatsappLogo from '../assets/contacts/whatsapp.png'
+import vkLogo from '../assets/oauth/vk.png'
 import { useUnsavedGuard } from '../lib/useUnsavedGuard'
 import { useShop } from './AppLayout'
 import { Toast } from './Toast'
@@ -47,12 +52,12 @@ function checkAvito(v: string): string {
 }
 
 // Каналы в том же порядке, в каком витрина рисует кнопки покупателю.
-const CHANNELS: { key: Key; label: string; placeholder: string; hint: string; check: (v: string) => string }[] = [
-  { key: 'telegram', label: 'Telegram', placeholder: 'Например, @seoulwear', hint: 'Можно ник, @ник или ссылку t.me/ник', check: checkTelegram },
-  { key: 'whatsapp', label: 'WhatsApp', placeholder: 'Например, 79991234567', hint: 'Только цифры, без плюса и пробелов', check: checkWhatsApp },
-  { key: 'vk', label: 'VK', placeholder: 'Например, https://vk.com/seoulwear', hint: 'Предзаполнить текст сообщения VK не позволяет', check: (v) => checkHandle('vk', v) },
-  { key: 'max', label: 'MAX', placeholder: 'Ник или ссылка на профиль', hint: '', check: (v) => checkHandle('max', v) },
-  { key: 'avito', label: 'Авито', placeholder: 'Ссылка на профиль или магазин', hint: 'Только ссылка, например avito.ru/brands/ваш-магазин', check: checkAvito },
+const CHANNELS: { key: Key; label: string; logo: string; placeholder: string; hint: string; check: (v: string) => string }[] = [
+  { key: 'telegram', label: 'Telegram', logo: telegramLogo, placeholder: 'Например, @seoulwear', hint: 'Можно ник, @ник или ссылку t.me/ник', check: checkTelegram },
+  { key: 'whatsapp', label: 'WhatsApp', logo: whatsappLogo, placeholder: 'Например, 79991234567', hint: 'Только цифры, без плюса и пробелов', check: checkWhatsApp },
+  { key: 'vk', label: 'VK', logo: vkLogo, placeholder: 'Например, https://vk.com/seoulwear', hint: 'Предзаполнить текст сообщения VK не позволяет', check: (v) => checkHandle('vk', v) },
+  { key: 'max', label: 'MAX', logo: maxLogo, placeholder: 'Ник или ссылка на профиль', hint: '', check: (v) => checkHandle('max', v) },
+  { key: 'avito', label: 'Авито', logo: avitoLogo, placeholder: 'Ссылка на профиль или магазин', hint: 'Только ссылка, например avito.ru/brands/ваш-магазин', check: checkAvito },
 ]
 
 export function ContactsPage() {
@@ -270,9 +275,7 @@ export function ContactsPage() {
             <>
               <div className="ocs__btns">
                 {shown.map((c) => (
-                  <span key={c.key} className={`btn-${c.key}`}>
-                    {c.label}
-                  </span>
+                  <img key={c.key} src={c.logo} width={40} height={40} alt={c.label} />
                 ))}
               </div>
               <p className="ocs__lead">

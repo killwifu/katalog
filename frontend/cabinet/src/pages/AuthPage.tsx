@@ -149,6 +149,7 @@ function RegisterPage() {
           Создать аккаунт
         </button>
         <SocialLogin intent={intent} disabled={busy} onSignup={(provider) => void signUpWith(provider)} />
+        <RegistrationLegalLinks />
       </form>
     </AuthShell>
   )
@@ -185,18 +186,21 @@ function OAuthSignupPage() {
       <form onSubmit={(e) => void submit(e)} noValidate className="au__form">
         <AuthHead title="Завершите регистрацию" />
         {error && <Alert>{error}</Alert>}
-        <RegistrationConsentFields choices={choices} onChange={setChoices} error={offerError && !choices.offer_accepted ? API_ERRORS.offer_required : undefined} disabled={busy} />
+        <RegistrationConsentFields choices={choices} onChange={setChoices} error={offerError && !choices.offer_accepted ? API_ERRORS.offer_required : undefined} disabled={busy}>
+          <RegistrationLegalLinks />
+        </RegistrationConsentFields>
         <button type="submit" className="btn btn--primary au-btn" disabled={busy}>Создать аккаунт</button>
       </form>
     </AuthShell>
   )
 }
 
-function RegistrationConsentFields({ choices, onChange, error, disabled }: {
+function RegistrationConsentFields({ choices, onChange, error, disabled, children }: {
   choices: RegistrationChoices
   onChange: (choices: RegistrationChoices) => void
   error?: string
   disabled: boolean
+  children?: ReactNode
 }) {
   return (
     <fieldset className="au-consents" aria-label="Согласия при регистрации" disabled={disabled}>
@@ -217,16 +221,22 @@ function RegistrationConsentFields({ choices, onChange, error, disabled }: {
           onChange={(e) => onChange({ ...choices, mailing_data_opt_in: e.currentTarget.checked })} />
         <span>Согласен на обработку моих данных для рекламной рассылки</span>
       </label>
-      <p className="au-legal">
-        <a href="/terms" target="_blank" rel="noopener" className="lnk">Оферта</a>
-        {' · '}
-        <a href="/privacy" target="_blank" rel="noopener" className="lnk">Политика обработки данных</a>
-        {' · '}
-        <a href="/legal/consent-mailing" target="_blank" rel="noopener" className="lnk">Документы рассылки</a>
-        {' · '}
-        <a href="/legal" target="_blank" rel="noopener" className="lnk">Все документы</a>
-      </p>
+      {children}
     </fieldset>
+  )
+}
+
+function RegistrationLegalLinks() {
+  return (
+    <p className="au-legal">
+      <a href="/terms" target="_blank" rel="noopener" className="lnk">Оферта</a>
+      {' · '}
+      <a href="/privacy" target="_blank" rel="noopener" className="lnk">Политика обработки данных</a>
+      {' · '}
+      <a href="/legal/consent-mailing" target="_blank" rel="noopener" className="lnk">Документы рассылки</a>
+      {' · '}
+      <a href="/legal" target="_blank" rel="noopener" className="lnk">Все документы</a>
+    </p>
   )
 }
 

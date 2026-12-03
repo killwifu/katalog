@@ -7,7 +7,7 @@ import { Portal } from '../lib/Portal'
 import { useDialogClose } from '../lib/useDialogClose'
 import { useUnsavedGuard } from '../lib/useUnsavedGuard'
 import { shopInitials, useShop } from './AppLayout'
-import { EMAIL_RE, useAuthOptions, useCooldown, VKLogo, YandexLogo } from './AuthShell'
+import { EMAIL_RE, socialProviders, useAuthOptions, useCooldown } from './AuthShell'
 import { Toast } from './Toast'
 import { WatermarkPaidHint } from './WatermarkControl'
 
@@ -663,42 +663,43 @@ function PasswordBlock({ user, onDone }: { user: User; onDone: (t: string) => vo
   )
 }
 
-// Вход через соцсети (макет 17): подключённые и доступные провайдеры.
-// MAX публичного OAuth для сайтов не даёт — его строки нет (как и кнопки
-// на экране входа, см. backend/internal/api/oauth.go).
+// Вход через соцсети (макет 17).
 function SocialBlock({ user }: { user: User }) {
   const options = useAuthOptions()
-  const linked = new Map((user.identities ?? []).map((i) => [i.provider, i.label]))
-  const providers = (['yandex', 'vk'] as Provider[]).filter((p) => linked.has(p) || options.data?.providers.includes(p))
-  if (providers.length === 0) return null
+  const linked = new Map<string, string | null>((user.identities ?? []).map((i) => [i.provider, i.label]))
+  const available = new Set<string>(options.data?.providers)
   const createdVia = user.has_password === false ? user.identities?.[0]?.provider : undefined
-  const others = providers.filter((p) => !linked.has(p)).map((p) => PROVIDER_NAMES[p])
+  const others = socialProviders.filter(({ id }) => available.has(id) && !linked.has(id)).map(({ name }) => name)
   return (
     <div className="ocs__sub">
       <h3>Вход через соцсети</h3>
       <div className="ocs__socials">
-        {providers.map((p) => (
-          <div key={p} className="ocs__social">
-            {p === 'yandex' ? <YandexLogo /> : <VKLogo />}
+        {socialProviders.map(({ id, name, signupLogo }) => (
+          <div key={id} className="ocs__social">
+            <img src={signupLogo} width={32} height={32} alt="" />
             <span>
-              <b>{PROVIDER_NAMES[p]}</b>
-              <small>{linked.has(p) ? (linked.get(p) ?? 'Подключён') : 'Не подключён'}</small>
+              <b>{name}</b>
+              <small>{linked.has(id) ? (linked.get(id) ?? 'Подключён') : available.has(id) ? 'Не подключён' : 'Пока недоступен'}</small>
             </span>
-            {linked.has(p) ? (
+            {linked.has(id) ? (
               <em className="ocs__on">Подключён</em>
-            ) : (
-              <a className="ocs__ghost" href={`/api/v1/auth/oauth/${p}/start?link=1`}>
+            ) : available.has(id) ? (
+              <a className="ocs__ghost" href={`/api/v1/auth/oauth/${id}/start?link=1`}>
                 Подключить
               </a>
+            ) : (
+              <button type="button" className="ocs__ghost" disabled>Подключить</button>
             )}
           </div>
         ))}
       </div>
-      <small>
-        {createdVia
-          ? `Аккаунт создан через ${PROVIDER_NAMES[createdVia as Provider]}.${others.length ? ` Подключите ${others.join(' или ')}, чтобы входить и через ${others.length > 1 ? 'них' : 'него'}.` : ''}`
-          : 'Подключите, чтобы входить в этот аккаунт в одно нажатие. Вход по почте и паролю останется.'}
-      </small>
+      {(createdVia || others.length > 0) && (
+        <small>
+          {createdVia
+            ? `Аккаунт создан через ${PROVIDER_NAMES[createdVia]}.${others.length ? ` Подключите ${others.join(' или ')}, чтобы входить и через ${others.length > 1 ? 'них' : 'него'}.` : ''}`
+            : 'Подключите, чтобы входить в этот аккаунт в одно нажатие. Вход по почте и паролю останется.'}
+        </small>
+      )}
     </div>
   )
 }
