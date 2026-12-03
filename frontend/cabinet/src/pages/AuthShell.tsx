@@ -2,6 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck, Eye, EyeOff, Mail } from 'lucide-react'
 import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { api, type SignupIntent } from '../api'
+import mailLogo from '../assets/oauth/mailru.png'
+import vkLogo from '../assets/oauth/vk.png'
+import yandexLogo from '../assets/oauth/yandex.png'
 import { intentQuery } from '../lib/signupIntent'
 
 // Общий каркас экранов входа, регистрации, восстановления и создания
@@ -115,8 +118,12 @@ export function useAuthOptions() {
   return useQuery({ queryKey: ['auth-options'], queryFn: api.authOptions, staleTime: Infinity, retry: 0 })
 }
 
-// «Войти с помощью» — только провайдеры с ключами на сервере. MAX публичного
-// OAuth для сайтов не даёт, его кнопки нет (см. backend/internal/api/oauth.go).
+export const socialProviders = [
+  { id: 'yandex', name: 'Яндекс', signupLogo: yandexLogo },
+  { id: 'vk', name: 'VK', signupLogo: vkLogo },
+  { id: 'mailru', name: 'Mail.ru', signupLogo: mailLogo },
+] as const
+
 export function SocialLogin({ intent, disabled, onSignup }: {
   intent: SignupIntent
   disabled?: boolean
@@ -124,44 +131,31 @@ export function SocialLogin({ intent, disabled, onSignup }: {
 }) {
   const options = useAuthOptions()
   const providers = options.data?.providers ?? []
-  if (providers.length === 0) return null
+  const action = onSignup ? 'Зарегистрироваться' : 'Войти'
   return (
     <div>
       <p className="au-or">Войти с помощью</p>
       <div className="au-social">
-        {providers.map((p) => {
-          const name = p === 'yandex' ? 'Яндекс' : 'VK'
-          const logo = p === 'yandex' ? <YandexLogo /> : <VKLogo />
-          return onSignup ? (
-            <button key={p} type="button" disabled={disabled} aria-label={`Зарегистрироваться через ${name}`} onClick={() => onSignup(p)}>
+        {socialProviders.map(({ id, name, signupLogo }) => {
+          const available = providers.some((provider) => provider === id)
+          const label = `${action} через ${name}`
+          const logo = <img src={signupLogo} width={24} height={24} alt="" />
+          if (!onSignup && available) {
+            return (
+              <a key={id} href={`/api/v1/auth/oauth/${id}/start${intentQuery(intent)}`} aria-label={label}>
+                {logo}
+              </a>
+            )
+          }
+          return (
+            <button key={id} type="button" disabled={disabled || !available} aria-label={label}
+              title={available ? undefined : `${label} пока нельзя`} onClick={onSignup ? () => onSignup(id) : undefined}>
               {logo}
             </button>
-          ) : (
-            <a key={p} href={`/api/v1/auth/oauth/${p}/start${intentQuery(intent)}`} aria-label={`Войти через ${name}`}>
-              {logo}
-            </a>
           )
         })}
       </div>
     </div>
-  )
-}
-
-export function YandexLogo() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="12" fill="#FC3F1D" />
-      <text x="12" y="17" textAnchor="middle" fontSize="14" fontWeight="700" fill="#fff" fontFamily="Arial, sans-serif">Я</text>
-    </svg>
-  )
-}
-
-export function VKLogo() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="12" fill="#0077FF" />
-      <text x="12" y="15.6" textAnchor="middle" fontSize="9" fontWeight="700" fill="#fff" fontFamily="Arial, sans-serif">VK</text>
-    </svg>
   )
 }
 

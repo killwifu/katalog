@@ -349,7 +349,7 @@ select.inp:disabled { background-color: var(--color-surface-alt); }
 .au-social { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; margin-top: 14px; }
 .au-social :is(a, button) { display: flex; align-items: center; justify-content: center; height: 48px; background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 12px; }
 .au-social :is(a, button:not(:disabled)):hover { border-color: var(--color-ink-3); }
-.au-social button:disabled { opacity: .5; }
+.au-social button:disabled { opacity: .4; }
 .au-legal { font-size: 13px; line-height: 19px; color: var(--color-ink-3); }
 .au-consents { display: grid; gap: 10px; min-width: 0; padding: 0; margin: 0; border: 0; }
 .au-consents label { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 20px; cursor: pointer; }
@@ -2658,9 +2658,7 @@ textarea.ocs__inp { height: auto; min-height: 92px; padding: 11px 14px; resize: 
 .ocs__consent a { color: #2547CE; text-decoration: underline; }
 .ocs__contact-actions { display: flex; flex-direction: column; gap: 12px; }
 .ocs__cardhead p { margin-top: 6px; font-size: 13.5px; line-height: 20px; color: #62615C; }
-.ocs__btns { display: flex; flex-wrap: wrap; gap: 6px; }
-.ocs__btns span { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; line-height: 18px; font-weight: 600; color: #fff; }
-.btn-avito { background: #D9363E; color: #fff; }
+.ocs__btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .ocs__lead { font-size: 12.5px; line-height: 18px; color: #62615C; }
 .ocs__empty { padding: 20px 16px; border: 1px dashed #CFCCC4; border-radius: 12px; background: #F6F5F3; text-align: center; font-size: 12.5px; line-height: 18px; color: var(--ocs-muted); }
 .ocs__save { align-self: flex-start; height: 42px; padding: 0 18px; font-size: 13.5px; font-weight: 500; }
@@ -2694,7 +2692,7 @@ textarea.ocs__inp { height: auto; min-height: 92px; padding: 11px 14px; resize: 
 .ocs__subtext { margin-top: -6px; }
 .ocs__socials { display: flex; flex-direction: column; gap: 8px; margin-bottom: -10px; }
 .ocs__social { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #E4E2DC; border-radius: 12px; background: #F6F5F3; }
-.ocs__social svg { flex: none; width: 32px; height: 32px; }
+.ocs__social img { flex: none; }
 .ocs__social > span { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .ocs__social b { font-size: 14px; line-height: 20px; font-weight: 500; color: #1A1A18; }
 .ocs__social small { font-size: 12.5px; line-height: 18px; color: var(--ocs-muted); overflow: hidden; text-overflow: ellipsis; }
