@@ -7,7 +7,7 @@ export function SiteFooter() {
   return (
     <footer className={styles.foot}>
       <div className={`wrap ${styles.footIn}`}>
-        <span>© 2026 вуад</span>
+        <span>© 2026 ООО «ЮниверсПлюсТек»</span>
         <a href="/terms">Оферта</a>
         <a href="/terms#section-4">Политика контента</a>
         <a href="/privacy">Персональные данные</a>

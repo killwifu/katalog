@@ -44,7 +44,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
             </nav>
           </div>
           <div className={s.footBottom}>
-            <span>© 2026 вуад</span>
+            <span>© 2026 ООО «ЮниверсПлюсТек»</span>
             <nav className={s.footLegal} aria-label="Документы">
               <a href="/terms">Оферта</a>
               <a href="/privacy">Политика обработки персональных данных</a>
