@@ -24,7 +24,7 @@ const WM_COLORS = [
   { hex: '#90908A', name: 'Серый' },
 ]
 
-const PROVIDER_NAMES = { yandex: 'Яндекс', vk: 'VK' } as const
+const PROVIDER_NAMES = { yandex: 'Яндекс', vk: 'VK', mailru: 'Mail.ru' } as const
 type Provider = keyof typeof PROVIDER_NAMES
 
 export function SettingsPage() {
@@ -40,7 +40,7 @@ export function SettingsPage() {
   const [email, setEmail] = useState<string | null>(null)
   const [emailPassword, setEmailPassword] = useState('')
   const [phone, setPhone] = useState<string | null>(null)
-  // Вернулись после «Подключить» Яндекс/VK: ?oauth_linked= или ?oauth_error=.
+  // Вернулись после «Подключить»: ?oauth_linked= или ?oauth_error=.
   const [oauthBack] = useState(() => new URLSearchParams(location.search))
   const [error, setError] = useState(() =>
     oauthBack.get('oauth_error') === 'taken'

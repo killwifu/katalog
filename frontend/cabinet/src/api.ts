@@ -117,12 +117,12 @@ export type User = {
   email_verified: boolean
   // Новая почта из «Настроек», ждущая подтверждения по ссылке.
   pending_email?: string | null
-  // false — аккаунт создан входом через Яндекс/VK, пароля нет.
+  // false — аккаунт создан через внешнего провайдера, пароля нет.
   has_password?: boolean
   // Телефон для связи по вопросам аккаунта (Настройки · «Личные данные»).
   phone?: string | null
   // Подключённые входы через соцсети; label — логин Яндекса или имя в VK.
-  identities?: { provider: 'yandex' | 'vk'; label: string | null }[]
+  identities?: { provider: 'yandex' | 'vk' | 'mailru'; label: string | null }[]
 }
 
 // Тариф, с которым продавец пришёл на регистрацию (см. lib/signupIntent).
@@ -134,7 +134,7 @@ export type RegistrationChoices = {
 }
 
 export type AuthOptions = {
-  providers: ('yandex' | 'vk')[]
+  providers: ('yandex' | 'vk' | 'mailru')[]
   // Цена тарифа в копейках за месяц и за год.
   prices: Partial<Record<Plan, { month: number; year: number }>>
 }

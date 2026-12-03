@@ -406,9 +406,9 @@ paths:
                 required: [providers, prices]
                 properties:
                   providers:
-                    description: Провайдеры с ключами на сервере (MAX публичного OAuth не даёт)
+                    description: Провайдеры, включённые на сервере
                     type: array
-                    items: { type: string, enum: [yandex, vk] }
+                    items: { type: string, enum: [yandex, vk, mailru] }
                   prices:
                     description: Цена в копейках за месяц и за год (−25%)
                     type: object
@@ -422,12 +422,12 @@ paths:
   /api/v1/auth/oauth/{provider}/start:
     get:
       operationId: oauthStart
-      summary: Начать вход через Яндекс / VK (переход браузера)
+      summary: Начать вход через Яндекс, VK или Mail.ru
       description: >
         Редирект на провайдера: authorization code + PKCE S256 + state
         (state и в cookie katalog_oauth). plan/period/trial — тариф с лендинга.
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string, enum: [yandex, vk] } }
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [yandex, vk, mailru] } }
         - { name: plan, in: query, schema: { type: string } }
         - { name: period, in: query, schema: { type: string } }
         - { name: trial, in: query, schema: { type: string } }
@@ -443,10 +443,10 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       operationId: oauthStartSignup
-      summary: Начать регистрацию через Яндекс или VK с подтверждёнными отметками
+      summary: Начать регистрацию через Яндекс, VK или Mail.ru с принятием оферты
       description: Устанавливает cookie OAuth и сохраняет выбор в состоянии OAuth. Версии документов фиксируются при создании аккаунта.
       parameters:
-        - { name: provider, in: path, required: true, schema: { type: string, enum: [yandex, vk] } }
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [yandex, vk, mailru] } }
       requestBody:
         required: true
         content:
@@ -488,7 +488,7 @@ paths:
         - { name: provider, in: path, required: true, schema: { type: string } }
         - { name: code, in: query, schema: { type: string } }
         - { name: state, in: query, schema: { type: string } }
-        - { name: device_id, in: query, schema: { type: string }, description: VK ID }
+        - { name: device_id, in: query, schema: { type: string }, description: VK ID и Mail.ru }
       responses:
         "302": { description: Редирект в кабинет, на завершение регистрации или на вход }
 
@@ -2965,8 +2965,8 @@ components:
             type: object
             required: [provider, label]
             properties:
-              provider: { type: string, enum: [yandex, vk] }
-              label: { type: [string, "null"], description: Логин Яндекса или имя в VK }
+              provider: { type: string, enum: [yandex, vk, mailru] }
+              label: { type: [string, "null"], description: Логин или имя у провайдера }
 
     ShopStats:
       type: object

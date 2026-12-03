@@ -54,6 +54,11 @@ func (c Client) AuthorizationURL(name, state, verifier string) string {
 	if p.Scope != "" {
 		v.Set("scope", p.Scope)
 	}
+	// Mail is an additional sign-in method of the VK ID app.
+	if name == "mailru" {
+		v.Set("provider", "mail_ru")
+		v.Set("prompt", "login")
+	}
 	sep := "?"
 	if strings.Contains(p.AuthURL, "?") {
 		sep = "&"
@@ -66,7 +71,7 @@ func (c Client) Exchange(ctx context.Context, exchange identity.OAuthExchange) (
 	switch exchange.Provider {
 	case "yandex":
 		return yandexProfile(ctx, p, exchange.Code, exchange.Verifier)
-	case "vk":
+	case "vk", "mailru":
 		return vkProfile(ctx, p, exchange.Code, exchange.Verifier, exchange.DeviceID, exchange.State, c.redirectURI(exchange.Provider))
 	}
 	return identity.OAuthProfile{}, nil

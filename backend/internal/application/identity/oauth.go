@@ -41,7 +41,7 @@ type AuthOptions struct {
 
 func (s *Service) Options() AuthOptions {
 	providers := []string{}
-	for _, name := range []string{"yandex", "vk"} {
+	for _, name := range []string{"yandex", "vk", "mailru"} {
 		if s.OAuth.Available(name) {
 			providers = append(providers, name)
 		}
