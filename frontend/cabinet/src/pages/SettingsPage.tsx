@@ -429,6 +429,11 @@ function LogoField({ shop, logoUrl }: { shop: Shop; logoUrl?: string }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
+  const refreshLogo = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['shop', shop.id] }),
+    queryClient.invalidateQueries({ queryKey: ['shops'] }),
+  ])
+
   const upload = async (file: File) => {
     setErr('')
     if (!/^image\/(jpeg|png)$/.test(file.type)) return setErr('Нужен JPG или PNG')
@@ -448,7 +453,7 @@ function LogoField({ shop, logoUrl }: { shop: Shop; logoUrl?: string }) {
           throw new Error(st.reason === 'too_small' ? 'Картинка меньше 200×200 — нужна побольше' : 'Файл не подошёл — нужен JPG или PNG')
         if (i === 59) throw new Error('Логотип обрабатывается дольше обычного — обновите страницу через минуту')
       }
-      await queryClient.invalidateQueries({ queryKey: ['shop', shop.id] })
+      await refreshLogo()
     } catch (e) {
       setErr(errorText(e))
     } finally {
@@ -457,7 +462,7 @@ function LogoField({ shop, logoUrl }: { shop: Shop; logoUrl?: string }) {
   }
   const remove = useMutation({
     mutationFn: () => api.deleteLogo(shop.id),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['shop', shop.id] }),
+    onSuccess: refreshLogo,
     onError: (e) => setErr(errorText(e)),
   })
 
