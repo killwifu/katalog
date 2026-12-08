@@ -296,14 +296,10 @@ function AccountMenu({ shop, onLogout }: { shop: Shop; onLogout: () => void }) {
     }
   }, [open])
 
-  // Две буквы названия вместо аватара (как в шапке витрины): «seoul-wear» →
-  // «SW» — слова делятся и дефисом, одно слово — первые две буквы.
-  const initials = shopInitials(shop.name)
-
   return (
     <div className="acct" ref={box}>
       <button className="acct__btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <i aria-hidden="true">{initials}</i>
+        <AccountAvatar key={shop.logo_url} logoUrl={shop.logo_url} name={shop.name} />
         <span>{shop.slug}</span>
         <Icon as={open ? ChevronUp : ChevronDown} size={16} />
       </button>
@@ -325,6 +321,17 @@ function AccountMenu({ shop, onLogout }: { shop: Shop; onLogout: () => void }) {
         </div>
       )}
     </div>
+  )
+}
+
+function AccountAvatar({ logoUrl, name }: { logoUrl?: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <i aria-hidden="true">
+      {logoUrl && !failed
+        ? <img src={logoUrl} alt="" loading="lazy" onError={() => setFailed(true)} />
+        : shopInitials(name)}
+    </i>
   )
 }
 

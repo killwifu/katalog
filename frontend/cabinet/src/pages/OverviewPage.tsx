@@ -286,7 +286,7 @@ export function OverviewPage() {
       <div className="ov__sep" />
 
       <div className="ov__row">
-        <section>
+        <section className="ov__storage">
           <div className="ov__head">
             <h2>Использование хранилища</h2>
             <div className="seg seg--fit" ref={segRef}>
@@ -358,7 +358,7 @@ export function OverviewPage() {
           )}
         </section>
 
-        <section>
+        <section className="ov__stats">
           <div className="ov__head">
             {/* Бесплатный (макет 09 · «Free-тариф»): заголовок «Аналитика»
                 и замок вместо цифр. */}
@@ -385,7 +385,7 @@ export function OverviewPage() {
           )}
           <div className={`ov__metrics flex flex-wrap gap-x-5 gap-y-1 py-2 ${free || stats.isError || stats.isPending || fresh ? 'hidden' : ''}`}>
             {delta(sum(week, 'views'), sum(prevWeek, 'views')).label && (
-              <p className={delta(sum(week, 'views'), sum(prevWeek, 'views')).up ? 'text-[#1B6B3A]' : 'text-ink-3'}>
+              <p className={`ov__delta ${delta(sum(week, 'views'), sum(prevWeek, 'views')).up ? 'text-[#1B6B3A]' : 'text-ink-3'}`}>
                 <b className="font-semibold">{delta(sum(week, 'views'), sum(prevWeek, 'views')).label}</b>
                 <span className="text-ink-3"> к прошлой неделе</span>
               </p>
