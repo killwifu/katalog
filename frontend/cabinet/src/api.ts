@@ -36,6 +36,11 @@ export const API_ERRORS: Record<string, string> = {
   analytics_plan_required: 'Аналитика доступна на платных тарифах',
   trial_unavailable: 'Пробный период уже использован',
   trial_active: 'Оплата станет доступна после окончания пробного периода.',
+  invalid_grant_plan: 'Выберите платный тариф.',
+  invalid_grant_duration: 'Укажите срок от 1 до 365 дней.',
+  grant_shop_inactive: 'Подписку можно выдать активной витрине.',
+  grant_period_active: 'У витрины уже действует тариф или пробный период.',
+  grant_payment_pending: 'Дождитесь завершения оплаты по этой витрине.',
   resume_unavailable: 'Автопродление не включить: нет сохранённой карты — оплатите тариф заново',
   not_found: 'Не найдено',
   billing_unavailable: 'Оплата тарифов пока недоступна',
@@ -233,6 +238,7 @@ export type AdminShop = {
   storage_used: number
   photos: number
   complaints: number
+  paid_until: string | null
 }
 
 export type PlanInfo = {
@@ -251,6 +257,7 @@ export type Billing = {
   // Пробный «Про»: когда кончится (кончился); null — не брали.
   trial_ends_at: string | null
   trial_available: boolean
+  admin_granted: boolean
   usage: { photos: number; storage_used: number; trash_photos: number; trash_bytes: number }
   limits: PlanInfo
   subscription: {
@@ -610,8 +617,10 @@ export const api = {
       open_complaints: number
       storage_used: number
     }>('GET', '/admin/overview'),
-  adminListShops: () =>
-    request<AdminShop[]>('GET', '/admin/shops'),
+  adminListShops: (search: string) =>
+    request<AdminShop[]>('GET', search ? `/admin/shops?search=${encodeURIComponent(search)}` : '/admin/shops'),
+  adminGrantSubscription: (shopId: string, plan: Exclude<Plan, 'free'>, durationDays: number) =>
+    request<void>('POST', `/admin/shops/${shopId}/billing/grants`, { plan, duration_days: durationDays }),
   adminListComplaints: (status?: string, page = 1) =>
     request<AdminComplaint[]>('GET', `/admin/complaints?page=${page}${status ? `&status=${encodeURIComponent(status)}` : ''}`),
   adminSetComplaintStatus: (id: string, status: string) =>

@@ -47,14 +47,14 @@ type Usage struct {
 }
 
 type Summary struct {
-	Plan, BillingState     string
-	PaidUntil, TrialEndsAt *time.Time
-	TrialAvailable         bool
-	Usage                  Usage
-	Limits                 PlanInfo
-	Subscription           *SubscriptionInfo
-	Plans                  []PlanInfo
-	FailedPayment          *FailedPaymentInfo
+	Plan, BillingState           string
+	PaidUntil, TrialEndsAt       *time.Time
+	TrialAvailable, AdminGranted bool
+	Usage                        Usage
+	Limits                       PlanInfo
+	Subscription                 *SubscriptionInfo
+	Plans                        []PlanInfo
+	FailedPayment                *FailedPaymentInfo
 }
 
 func planInfo(options Options, id string) PlanInfo {
@@ -92,7 +92,7 @@ func (s *Service) Get(ctx context.Context, shop Shop, options Options) (Summary,
 
 	resp := Summary{
 		Plan: shop.Plan, BillingState: shop.BillingState, Limits: planInfo(options, shop.Plan),
-		PaidUntil: shop.PaidUntil, TrialEndsAt: shop.TrialEndsAt,
+		PaidUntil: shop.PaidUntil, TrialEndsAt: shop.TrialEndsAt, AdminGranted: shop.AdminGranted,
 		Usage: Usage{Photos: photos, StorageUsed: shop.StorageUsed, TrashPhotos: trashPhotos, TrashBytes: trashBytes},
 		Plans: make([]PlanInfo, 0, len(planIDs)),
 	}

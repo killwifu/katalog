@@ -37,6 +37,7 @@ const NAV = [
 
 export function AppLayout() {
   const navigate = useNavigate()
+  const onAdmin = useRouterState({ select: (s) => /^(\/app)?\/admin\/?$/.test(s.location.pathname) })
   const queryClient = useQueryClient()
   const shops = useQuery({ queryKey: ['shops'], queryFn: api.listShops })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
@@ -122,7 +123,10 @@ export function AppLayout() {
   }
 
   const shop = shops.data[0]
-  if (!shop) return <OnboardingPage />
+  if (!shop) {
+    if (onAdmin) return <main className="app__main"><Outlet /></main>
+    return <OnboardingPage />
+  }
 
   const logout = async () => {
     await api.logout()

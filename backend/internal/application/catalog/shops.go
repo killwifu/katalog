@@ -29,6 +29,7 @@ type Shop struct {
 	StorageUsed        int64
 	PaidUntil          *time.Time
 	TrialEndsAt        *time.Time
+	AdminGranted       bool
 	SlugChangedAt      *time.Time
 	MediaRev           int32
 	LogoID             uuid.NullUUID

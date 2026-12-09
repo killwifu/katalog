@@ -285,6 +285,6 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	return s.Repository.Overview(ctx)
 }
 
-func (s *Service) ListShops(ctx context.Context, limit int32) ([]ShopSummary, error) {
-	return s.Repository.ListShops(ctx, limit)
+func (s *Service) ListShops(ctx context.Context, limit int32, search string) ([]ShopSummary, error) {
+	return s.Repository.ListShops(ctx, limit, search)
 }

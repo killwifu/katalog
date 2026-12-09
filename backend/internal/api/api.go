@@ -216,6 +216,7 @@ func (a *API) Router() http.Handler {
 				r.Use(a.requireAdmin)
 				r.Get("/overview", a.handleAdminOverview)
 				r.Get("/shops", a.handleAdminListShops)
+				r.Post("/shops/{shopID}/billing/grants", a.handleAdminGrantSubscription)
 				r.Get("/complaints", a.handleAdminListComplaints)
 				r.Patch("/complaints/{complaintID}", a.handleAdminUpdateComplaint)
 				r.Get("/photos/flagged", a.handleAdminListFlagged)

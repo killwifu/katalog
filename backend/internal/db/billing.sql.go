@@ -277,7 +277,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 
 const expirePaidShops = `-- name: ExpirePaidShops :many
 UPDATE shops
-SET plan = 'free', paid_until = NULL, updated_at = now()
+SET plan = 'free', paid_until = NULL, admin_granted = false, updated_at = now()
 WHERE plan <> 'free' AND paid_until IS NOT NULL AND paid_until < now()
 RETURNING id, slug, name, owner_id
 `
@@ -848,20 +848,26 @@ func (q *Queries) SetPaymentProvider(ctx context.Context, arg SetPaymentProvider
 	return err
 }
 
-const setShopPaid = `-- name: SetShopPaid :exec
+const setShopPlanPeriod = `-- name: SetShopPlanPeriod :exec
 UPDATE shops
-SET plan = $2, billing_state = 'ok', paid_until = $3, updated_at = now()
+SET plan = $2, billing_state = 'ok', paid_until = $3, admin_granted = $4, updated_at = now()
 WHERE id = $1
 `
 
-type SetShopPaidParams struct {
-	ID        uuid.UUID          `json:"id"`
-	Plan      ShopPlan           `json:"plan"`
-	PaidUntil pgtype.Timestamptz `json:"paid_until"`
+type SetShopPlanPeriodParams struct {
+	ID           uuid.UUID          `json:"id"`
+	Plan         ShopPlan           `json:"plan"`
+	PaidUntil    pgtype.Timestamptz `json:"paid_until"`
+	AdminGranted bool               `json:"admin_granted"`
 }
 
-func (q *Queries) SetShopPaid(ctx context.Context, arg SetShopPaidParams) error {
-	_, err := q.db.Exec(ctx, setShopPaid, arg.ID, arg.Plan, arg.PaidUntil)
+func (q *Queries) SetShopPlanPeriod(ctx context.Context, arg SetShopPlanPeriodParams) error {
+	_, err := q.db.Exec(ctx, setShopPlanPeriod,
+		arg.ID,
+		arg.Plan,
+		arg.PaidUntil,
+		arg.AdminGranted,
+	)
 	return err
 }
 

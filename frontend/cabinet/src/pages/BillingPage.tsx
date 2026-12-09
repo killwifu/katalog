@@ -402,6 +402,14 @@ function CurrentState({
       История платежей
     </button>
   )
+  if (b.admin_granted && b.paid_until) {
+    return (
+      <>
+        <p className="bill__line">Подписка предоставлена до {date(b.paid_until)}</p>
+        <div className="bill__acts">{history}</div>
+      </>
+    )
+  }
   if (paid && sub) {
     const info = b.plans.find((p) => p.id === sub.plan)!
     const price = sub.period === 'year' ? `${rub(info.price_year_rub)} в год` : `${rub(info.price_rub)} в месяц`
@@ -549,6 +557,12 @@ function PlanCard({
     action = (
       <button className="btn btn--ghost btn--pill btn--block" disabled={busy} onClick={onPick}>
         Перейти на оплату за год
+      </button>
+    )
+  } else if (current && b.admin_granted) {
+    action = (
+      <button className="btn btn--ghost btn--pill btn--block" disabled={busy} onClick={onPick}>
+        Оплатить «{PLAN_NAMES[plan.id]}»
       </button>
     )
   } else if (current) {
@@ -715,11 +729,13 @@ function PayDialog({
         ? `Оплатить «${PLAN_NAMES[quote.plan]}»?`
         : `Перейти на «${PLAN_NAMES[quote.plan]}»?`
   const lead =
-    quote.kind === 'upgrade'
-      ? 'Тариф сменится сразу после оплаты. Срок действия подписки не изменится.'
-      : quote.kind === 'switch'
-        ? 'Годовой период начнётся сразу после оплаты, оставшиеся дни месяца засчитаются.'
-        : `Тариф будет оплачен до ${date(quote.period_end)}.`
+    b.admin_granted
+      ? 'После оплаты начнётся новый период, который заменит выданную подписку.'
+      : quote.kind === 'upgrade'
+        ? 'Тариф сменится сразу после оплаты. Срок действия подписки не изменится.'
+        : quote.kind === 'switch'
+          ? 'Годовой период начнётся сразу после оплаты, оставшиеся дни месяца засчитаются.'
+          : `Тариф будет оплачен до ${date(quote.period_end)}.`
   const yearPrice = target.price_year_rub
   const detail =
     quote.kind === 'upgrade'

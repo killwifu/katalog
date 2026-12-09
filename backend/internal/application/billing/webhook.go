@@ -164,7 +164,7 @@ func (s *Service) settlePaymentSucceeded(ctx context.Context, remote payment.Pay
 	if err != nil {
 		return fmt.Errorf("upsert subscription: %w", err)
 	}
-	if err := tx.SetShopPaid(ctx, pay.ShopID, plan, until); err != nil {
+	if err := tx.SetShopPlanPeriod(ctx, pay.ShopID, plan, until, false); err != nil {
 		return fmt.Errorf("set shop paid: %w", err)
 	}
 	if pay.Kind == "upgrade" {

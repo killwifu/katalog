@@ -83,34 +83,41 @@ func (q *Queries) AdminHideAlbum(ctx context.Context, id uuid.UUID) (Album, erro
 }
 
 const adminListShops = `-- name: AdminListShops :many
-SELECT s.id, s.slug, s.name, s.plan, s.status, s.billing_state, s.storage_used,
+SELECT s.id, s.slug, s.name, s.plan, s.status, s.billing_state, s.storage_used, s.paid_until,
        u.email,
        (SELECT count(*) FROM complaints c WHERE c.shop_id = s.id)::bigint AS complaints,
        (SELECT count(*) FROM photos p WHERE p.shop_id = s.id AND p.status = 'ready')::bigint AS photos
 FROM shops s
 JOIN users u ON u.id = s.owner_id
 WHERE s.status != 'deleted'
+  AND ($1::citext = '' OR s.slug = $1::citext OR u.email = $1::citext)
 ORDER BY complaints DESC, s.created_at DESC
-LIMIT $1
+LIMIT $2
 `
 
+type AdminListShopsParams struct {
+	Search    string `json:"search"`
+	ShopLimit int32  `json:"shop_limit"`
+}
+
 type AdminListShopsRow struct {
-	ID           uuid.UUID    `json:"id"`
-	Slug         string       `json:"slug"`
-	Name         string       `json:"name"`
-	Plan         ShopPlan     `json:"plan"`
-	Status       ShopStatus   `json:"status"`
-	BillingState BillingState `json:"billing_state"`
-	StorageUsed  int64        `json:"storage_used"`
-	Email        *string      `json:"email"`
-	Complaints   int64        `json:"complaints"`
-	Photos       int64        `json:"photos"`
+	ID           uuid.UUID          `json:"id"`
+	Slug         string             `json:"slug"`
+	Name         string             `json:"name"`
+	Plan         ShopPlan           `json:"plan"`
+	Status       ShopStatus         `json:"status"`
+	BillingState BillingState       `json:"billing_state"`
+	StorageUsed  int64              `json:"storage_used"`
+	PaidUntil    pgtype.Timestamptz `json:"paid_until"`
+	Email        *string            `json:"email"`
+	Complaints   int64              `json:"complaints"`
+	Photos       int64              `json:"photos"`
 }
 
 // Список продавцов с историей жалоб: модератору важно видеть, первый это
 // случай или система (kit), поэтому сортировка по числу жалоб.
-func (q *Queries) AdminListShops(ctx context.Context, limit int32) ([]AdminListShopsRow, error) {
-	rows, err := q.db.Query(ctx, adminListShops, limit)
+func (q *Queries) AdminListShops(ctx context.Context, arg AdminListShopsParams) ([]AdminListShopsRow, error) {
+	rows, err := q.db.Query(ctx, adminListShops, arg.Search, arg.ShopLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +133,7 @@ func (q *Queries) AdminListShops(ctx context.Context, limit int32) ([]AdminListS
 			&i.Status,
 			&i.BillingState,
 			&i.StorageUsed,
+			&i.PaidUntil,
 			&i.Email,
 			&i.Complaints,
 			&i.Photos,
@@ -175,7 +183,7 @@ const adminSuspendShop = `-- name: AdminSuspendShop :one
 UPDATE shops
 SET status = 'suspended', updated_at = now()
 WHERE id = $1
-RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication
+RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted
 `
 
 func (q *Queries) AdminSuspendShop(ctx context.Context, id uuid.UUID) (Shop, error) {
@@ -202,6 +210,7 @@ func (q *Queries) AdminSuspendShop(ctx context.Context, id uuid.UUID) (Shop, err
 		&i.LogoID,
 		&i.LogoUploadID,
 		&i.ContactPublication,
+		&i.AdminGranted,
 	)
 	return i, err
 }
@@ -278,7 +287,7 @@ const adminUnsuspendShop = `-- name: AdminUnsuspendShop :one
 UPDATE shops
 SET status = 'active', updated_at = now()
 WHERE id = $1 AND status = 'suspended'
-RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication
+RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted
 `
 
 func (q *Queries) AdminUnsuspendShop(ctx context.Context, id uuid.UUID) (Shop, error) {
@@ -305,6 +314,7 @@ func (q *Queries) AdminUnsuspendShop(ctx context.Context, id uuid.UUID) (Shop, e
 		&i.LogoID,
 		&i.LogoUploadID,
 		&i.ContactPublication,
+		&i.AdminGranted,
 	)
 	return i, err
 }
@@ -468,7 +478,7 @@ func (q *Queries) GetComplaint(ctx context.Context, id uuid.UUID) (Complaint, er
 }
 
 const getShopBySlugAny = `-- name: GetShopBySlugAny :one
-SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication FROM shops
+SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted FROM shops
 WHERE slug = $1
 `
 
@@ -497,6 +507,7 @@ func (q *Queries) GetShopBySlugAny(ctx context.Context, slug string) (Shop, erro
 		&i.LogoID,
 		&i.LogoUploadID,
 		&i.ContactPublication,
+		&i.AdminGranted,
 	)
 	return i, err
 }

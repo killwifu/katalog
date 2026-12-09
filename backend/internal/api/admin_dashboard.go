@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // handleAdminOverview — сводка платформы одним запросом.
@@ -22,16 +24,17 @@ func (a *API) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 type adminShopResponse struct {
-	ID           string `json:"id"`
-	Slug         string `json:"slug"`
-	Name         string `json:"name"`
-	Email        string `json:"email"`
-	Plan         string `json:"plan"`
-	Status       string `json:"status"`
-	BillingState string `json:"billing_state"`
-	StorageUsed  int64  `json:"storage_used"`
-	Photos       int64  `json:"photos"`
-	Complaints   int64  `json:"complaints"`
+	ID           string     `json:"id"`
+	Slug         string     `json:"slug"`
+	Name         string     `json:"name"`
+	Email        string     `json:"email"`
+	Plan         string     `json:"plan"`
+	Status       string     `json:"status"`
+	BillingState string     `json:"billing_state"`
+	StorageUsed  int64      `json:"storage_used"`
+	Photos       int64      `json:"photos"`
+	Complaints   int64      `json:"complaints"`
+	PaidUntil    *time.Time `json:"paid_until"`
 }
 
 // handleAdminListShops — продавцы, сначала те, на кого больше жалоб:
@@ -43,7 +46,7 @@ func (a *API) handleAdminListShops(w http.ResponseWriter, r *http.Request) {
 			limit = int32(n)
 		}
 	}
-	rows, err := a.Moderation.ListShops(r.Context(), limit)
+	rows, err := a.Moderation.ListShops(r.Context(), limit, strings.TrimSpace(r.URL.Query().Get("search")))
 	if err != nil {
 		a.internalError(w, "admin list shops", err)
 		return
@@ -60,6 +63,7 @@ func (a *API) handleAdminListShops(w http.ResponseWriter, r *http.Request) {
 			StorageUsed:  s.StorageUsed,
 			Photos:       s.Photos,
 			Complaints:   s.Complaints,
+			PaidUntil:    s.PaidUntil,
 		}
 		if s.Email != nil {
 			item.Email = *s.Email
@@ -67,4 +71,25 @@ func (a *API) handleAdminListShops(w http.ResponseWriter, r *http.Request) {
 		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) handleAdminGrantSubscription(w http.ResponseWriter, r *http.Request) {
+	shopID, ok := moderationID(w, r, "shopID", "shop not found")
+	if !ok {
+		return
+	}
+	var req struct {
+		Plan         string `json:"plan"`
+		DurationDays int    `json:"duration_days"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	until, err := a.Billing.Grant(r.Context(), shopID, req.Plan, req.DurationDays)
+	if err != nil {
+		a.writeProblem(w, "grant subscription", err)
+		return
+	}
+	a.Log.InfoContext(r.Context(), "admin granted subscription", "admin_id", userID(r), "shop_id", shopID, "plan", req.Plan, "paid_until", until)
+	w.WriteHeader(http.StatusNoContent)
 }

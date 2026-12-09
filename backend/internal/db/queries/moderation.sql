@@ -115,12 +115,13 @@ SELECT
 -- Список продавцов с историей жалоб: модератору важно видеть, первый это
 -- случай или система (kit), поэтому сортировка по числу жалоб.
 -- name: AdminListShops :many
-SELECT s.id, s.slug, s.name, s.plan, s.status, s.billing_state, s.storage_used,
+SELECT s.id, s.slug, s.name, s.plan, s.status, s.billing_state, s.storage_used, s.paid_until,
        u.email,
        (SELECT count(*) FROM complaints c WHERE c.shop_id = s.id)::bigint AS complaints,
        (SELECT count(*) FROM photos p WHERE p.shop_id = s.id AND p.status = 'ready')::bigint AS photos
 FROM shops s
 JOIN users u ON u.id = s.owner_id
 WHERE s.status != 'deleted'
+  AND (sqlc.arg(search)::citext = '' OR s.slug = sqlc.arg(search)::citext OR u.email = sqlc.arg(search)::citext)
 ORDER BY complaints DESC, s.created_at DESC
-LIMIT $1;
+LIMIT sqlc.arg(shop_limit);

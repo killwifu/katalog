@@ -77,6 +77,7 @@ type ShopSummary struct {
 	StorageUsed  int64
 	Photos       int64
 	Complaints   int64
+	PaidUntil    *time.Time
 }
 
 type Repository interface {
@@ -97,5 +98,5 @@ type Repository interface {
 	ListFlaggedPhotos(context.Context) ([]Photo, error)
 	UnflagPhoto(context.Context, uuid.UUID) error
 	Overview(context.Context) (Overview, error)
-	ListShops(context.Context, int32) ([]ShopSummary, error)
+	ListShops(ctx context.Context, limit int32, search string) ([]ShopSummary, error)
 }
