@@ -15,7 +15,7 @@ func projectShop(row db.Shop) catalog.Shop {
 		ShopRef: catalog.ShopRef{ID: row.ID, Slug: row.Slug}, OwnerID: row.OwnerID,
 		Name: row.Name, Description: row.Description, Contacts: row.Contacts, Settings: row.Settings,
 		Status: string(row.Status), Plan: string(row.Plan), BillingState: string(row.BillingState), StorageUsed: row.StorageUsed,
-		PaidUntil: optionalTime(row.PaidUntil), TrialEndsAt: optionalTime(row.TrialEndsAt),
+		PaidUntil: optionalTime(row.PaidUntil), TrialEndsAt: optionalTime(row.TrialEndsAt), AdminGranted: row.AdminGranted,
 		SlugChangedAt: optionalTime(row.SlugChangedAt), MediaRev: row.MediaRev,
 		LogoID: row.LogoID, LogoUploadID: row.LogoUploadID, ContactPublication: row.ContactPublication,
 	}

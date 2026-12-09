@@ -2574,6 +2574,10 @@ paths:
           in: query
           schema: { type: integer, default: 100 }
           description: 1–500; значение вне диапазона или не число — 100.
+        - name: search
+          in: query
+          schema: { type: string }
+          description: Точное совпадение с адресом витрины (slug) или почтой продавца, без учёта регистра.
       responses:
         "200":
           description: OK
@@ -2790,6 +2794,35 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/admin/shops/{shopID}/billing/grants:
+    post:
+      operationId: adminGrantSubscription
+      summary: "[admin] Выдать витрине подписку без оплаты"
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [plan, duration_days]
+              properties:
+                plan: { type: string, enum: [standard, pro, business] }
+                duration_days: { type: integer, minimum: 1, maximum: 365 }
+      responses:
+        "204": { description: Подписка выдана с текущего момента, платёж не создаётся }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Действует текущий тариф (grant_period_active), есть незавершённый платёж (grant_payment_pending) или витрина не активна (grant_shop_inactive).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
 
   /api/v1/admin/shops/{shopID}/unsuspend:
     post:
@@ -3043,7 +3076,7 @@ components:
 
     AdminShop:
       type: object
-      required: [id, slug, name, plan, status, billing_state, storage_used, photos, complaints]
+      required: [id, slug, name, plan, status, billing_state, storage_used, photos, complaints, paid_until]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
@@ -3055,6 +3088,7 @@ components:
         storage_used: { type: integer, format: int64 }
         photos: { type: integer }
         complaints: { type: integer }
+        paid_until: { type: [string, "null"], format: date-time }
 
     AdminComplaint:
       type: object
@@ -3137,7 +3171,7 @@ components:
 
     Billing:
       type: object
-      required: [plan, billing_state, paid_until, trial_ends_at, trial_available, usage, limits, subscription, plans, failed_payment]
+      required: [plan, billing_state, paid_until, trial_ends_at, trial_available, admin_granted, usage, limits, subscription, plans, failed_payment]
       properties:
         plan: { $ref: "#/components/schemas/PlanID" }
         billing_state: { $ref: "#/components/schemas/BillingState" }
@@ -3149,6 +3183,9 @@ components:
         trial_available:
           type: boolean
           description: Пробный «Про» ещё можно включить (один раз, не после платного тарифа).
+        admin_granted:
+          type: boolean
+          description: Текущий тариф предоставлен администратором до paid_until.
         usage:
           type: object
           required: [photos, storage_used, trash_photos, trash_bytes]

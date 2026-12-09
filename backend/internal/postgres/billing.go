@@ -56,7 +56,7 @@ func billingTime(value pgtype.Timestamptz) *time.Time {
 func (s billingQueries) GetShop(ctx context.Context, id uuid.UUID) (billing.Shop, error) {
 	row, err := s.GetShopByID(ctx, id)
 	return billing.Shop{
-		ID: row.ID, OwnerID: row.OwnerID, Plan: string(row.Plan), BillingState: string(row.BillingState),
+		ID: row.ID, OwnerID: row.OwnerID, Plan: string(row.Plan), Status: string(row.Status), BillingState: string(row.BillingState),
 		Name: row.Name, Slug: row.Slug, StorageUsed: row.StorageUsed,
 		PaidUntil: billingTime(row.PaidUntil), TrialEndsAt: billingTime(row.TrialEndsAt),
 	}, repoError(err)
@@ -185,8 +185,8 @@ func (s billingQueries) UpsertPaidSubscription(ctx context.Context, sub billing.
 	return row.PeriodEnd.Time, repoError(err)
 }
 
-func (s billingQueries) SetShopPaid(ctx context.Context, id uuid.UUID, plan string, until time.Time) error {
-	return s.Queries.SetShopPaid(ctx, db.SetShopPaidParams{ID: id, Plan: db.ShopPlan(plan), PaidUntil: timestamp(until)})
+func (s billingQueries) SetShopPlanPeriod(ctx context.Context, id uuid.UUID, plan string, until time.Time, adminGranted bool) error {
+	return s.Queries.SetShopPlanPeriod(ctx, db.SetShopPlanPeriodParams{ID: id, Plan: db.ShopPlan(plan), PaidUntil: timestamp(until), AdminGranted: adminGranted})
 }
 
 func (s billingQueries) SetPaymentPeriod(ctx context.Context, id uuid.UUID, start, end time.Time) error {

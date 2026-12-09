@@ -110,7 +110,7 @@ func (q *Queries) CountShopsByOwner(ctx context.Context, ownerID uuid.UUID) (int
 const createShop = `-- name: CreateShop :one
 INSERT INTO shops (owner_id, slug, name, description, contacts, settings)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication
+RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted
 `
 
 type CreateShopParams struct {
@@ -153,6 +153,7 @@ func (q *Queries) CreateShop(ctx context.Context, arg CreateShopParams) (Shop, e
 		&i.LogoID,
 		&i.LogoUploadID,
 		&i.ContactPublication,
+		&i.AdminGranted,
 	)
 	return i, err
 }
@@ -186,7 +187,7 @@ func (q *Queries) DropSlugReservation(ctx context.Context, slug string) error {
 }
 
 const getShopByID = `-- name: GetShopByID :one
-SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication FROM shops
+SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted FROM shops
 WHERE id = $1
 `
 
@@ -214,12 +215,13 @@ func (q *Queries) GetShopByID(ctx context.Context, id uuid.UUID) (Shop, error) {
 		&i.LogoID,
 		&i.LogoUploadID,
 		&i.ContactPublication,
+		&i.AdminGranted,
 	)
 	return i, err
 }
 
 const getShopForOwner = `-- name: GetShopForOwner :one
-SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication FROM shops
+SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted FROM shops
 WHERE id = $1 AND owner_id = $2
 `
 
@@ -253,6 +255,7 @@ func (q *Queries) GetShopForOwner(ctx context.Context, arg GetShopForOwnerParams
 		&i.LogoID,
 		&i.LogoUploadID,
 		&i.ContactPublication,
+		&i.AdminGranted,
 	)
 	return i, err
 }
@@ -280,7 +283,7 @@ func (q *Queries) GetSlugReservation(ctx context.Context, arg GetSlugReservation
 }
 
 const listShopsByOwner = `-- name: ListShopsByOwner :many
-SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication FROM shops
+SELECT id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted FROM shops
 WHERE owner_id = $1
 ORDER BY created_at
 `
@@ -316,6 +319,7 @@ func (q *Queries) ListShopsByOwner(ctx context.Context, ownerID uuid.UUID) ([]Sh
 			&i.LogoID,
 			&i.LogoUploadID,
 			&i.ContactPublication,
+			&i.AdminGranted,
 		); err != nil {
 			return nil, err
 		}
@@ -380,7 +384,7 @@ SET name        = coalesce($1::text, name),
     updated_at  = now()
 WHERE id = $7 AND owner_id = $8
     AND ($5::jsonb IS NULL OR slug = $9::citext)
-RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication
+RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted
 `
 
 type UpdateShopParams struct {
@@ -430,6 +434,7 @@ func (q *Queries) UpdateShop(ctx context.Context, arg UpdateShopParams) (Shop, e
 		&i.LogoID,
 		&i.LogoUploadID,
 		&i.ContactPublication,
+		&i.AdminGranted,
 	)
 	return i, err
 }
@@ -442,7 +447,7 @@ SET slug = $3, slug_changed_at = now(), updated_at = now(),
         ELSE contact_publication || jsonb_build_object('revoked_at', now())
     END
 WHERE id = $1 AND owner_id = $2
-RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication
+RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted
 `
 
 type UpdateShopSlugParams struct {
@@ -477,6 +482,7 @@ func (q *Queries) UpdateShopSlug(ctx context.Context, arg UpdateShopSlugParams) 
 		&i.LogoID,
 		&i.LogoUploadID,
 		&i.ContactPublication,
+		&i.AdminGranted,
 	)
 	return i, err
 }

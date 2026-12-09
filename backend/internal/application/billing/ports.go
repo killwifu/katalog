@@ -35,12 +35,13 @@ type Limits struct {
 
 type Shop struct {
 	ID, OwnerID  uuid.UUID
-	Plan         string
+	Plan, Status string
 	BillingState string
 	Name, Slug   string
 	StorageUsed  int64
 	PaidUntil    *time.Time
 	TrialEndsAt  *time.Time
+	AdminGranted bool
 }
 
 type Subscription struct {
@@ -125,6 +126,6 @@ type Transaction interface {
 	SettlePayment(ctx context.Context, providerID, status string) (Payment, error)
 	HasOverlappingPayments(ctx context.Context, attempt Payment, currentEnd time.Time) (bool, error)
 	UpsertPaidSubscription(context.Context, PaidSubscription) (time.Time, error)
-	SetShopPaid(ctx context.Context, shopID uuid.UUID, plan string, until time.Time) error
+	SetShopPlanPeriod(ctx context.Context, shopID uuid.UUID, plan string, until time.Time, adminGranted bool) error
 	SetPaymentPeriod(ctx context.Context, paymentID uuid.UUID, start, end time.Time) error
 }

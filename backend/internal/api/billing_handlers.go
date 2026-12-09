@@ -25,7 +25,7 @@ func (a *API) billingOptions() billing.Options {
 func billingShop(row catalog.Shop) billing.Shop {
 	return billing.Shop{
 		ID: row.ID, OwnerID: row.OwnerID, Plan: row.Plan, BillingState: row.BillingState,
-		StorageUsed: row.StorageUsed, PaidUntil: row.PaidUntil, TrialEndsAt: row.TrialEndsAt,
+		StorageUsed: row.StorageUsed, PaidUntil: row.PaidUntil, TrialEndsAt: row.TrialEndsAt, AdminGranted: row.AdminGranted,
 	}
 }
 
@@ -66,6 +66,7 @@ type billingResponse struct {
 	PaidUntil      *time.Time         `json:"paid_until"`
 	TrialEndsAt    *time.Time         `json:"trial_ends_at"`
 	TrialAvailable bool               `json:"trial_available"`
+	AdminGranted   bool               `json:"admin_granted"`
 	Usage          billingUsage       `json:"usage"`
 	Limits         planInfo           `json:"limits"`
 	Subscription   *subscriptionInfo  `json:"subscription"`
@@ -85,7 +86,7 @@ func (a *API) handleGetBilling(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, billingResponse{
 		Plan: summary.Plan, BillingState: summary.BillingState, PaidUntil: summary.PaidUntil,
-		TrialEndsAt: summary.TrialEndsAt, TrialAvailable: summary.TrialAvailable,
+		TrialEndsAt: summary.TrialEndsAt, TrialAvailable: summary.TrialAvailable, AdminGranted: summary.AdminGranted,
 		Usage: billingUsage(summary.Usage), Limits: planInfo(summary.Limits),
 		Subscription: (*subscriptionInfo)(summary.Subscription), Plans: plans,
 		FailedPayment: (*failedPaymentInfo)(summary.FailedPayment),

@@ -746,6 +746,7 @@ type Shop struct {
 	LogoID             uuid.NullUUID      `json:"logo_id"`
 	LogoUploadID       uuid.NullUUID      `json:"logo_upload_id"`
 	ContactPublication []byte             `json:"contact_publication"`
+	AdminGranted       bool               `json:"admin_granted"`
 }
 
 type Subscription struct {

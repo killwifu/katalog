@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, type AdminComplaint, errorText } from '../api'
+import { api, type AdminComplaint, type AdminShop, errorText } from '../api'
+import { Portal } from '../lib/Portal'
+import { useDialogClose } from '../lib/useDialogClose'
 import { PLAN_NAMES } from '../lib/plans'
 import { ConfirmDialog } from './ConfirmDialog'
 
@@ -386,71 +388,167 @@ function OverviewTab() {
 // единичный случай от системы, а не листать список по алфавиту.
 function SellersTab() {
   const queryClient = useQueryClient()
-  const q = useQuery({ queryKey: ['admin', 'shops'], queryFn: () => api.adminListShops() })
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('')
+  const [grantFor, setGrantFor] = useState<AdminShop | null>(null)
+  const [grantDone, setGrantDone] = useState('')
+  const q = useQuery({ queryKey: ['admin', 'shops', filter], queryFn: () => api.adminListShops(filter) })
   // Снятие блокировки: раньше её можно было только поставить, и ошибочная
   // блокировка означала мёртвый магазин без доступа к базе.
   const unsuspend = useMutation({
     mutationFn: (shopId: string) => api.adminUnsuspendShop(shopId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
   })
-  if (q.isPending) return <p className="text-ink-2">Загрузка…</p>
-  if (q.isError) return <p className="text-danger" role="alert">Не удалось загрузить продавцов.</p>
-  if (q.data.length === 0) return <p className="text-ink-2">Продавцов пока нет.</p>
-
   return (
-    <div className="overflow-x-auto">
+    <div>
+      <form className="mb-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        event.preventDefault()
+        setFilter(search.trim())
+      }}>
+        <label className="field !mb-0">
+          <span>Адрес витрины (slug) или почта продавца</span>
+          <input className="inp" type="search" value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
+        </label>
+        <button className="btn btn--ghost" type="submit">Найти</button>
+      </form>
+      {grantDone && <p className="mb-3 text-sm text-ink" role="status">{grantDone}</p>}
       <ActionError of={[unsuspend]} />
-      <table className="w-full text-sm">
-        <thead className="text-left text-ink-2">
-          <tr>
-            <th className="py-2 pr-3">Магазин</th>
-            <th className="py-2 pr-3">Почта</th>
-            <th className="py-2 pr-3">Тариф</th>
-            <th className="py-2 pr-3">Фото</th>
-            <th className="py-2 pr-3">Место</th>
-            <th className="py-2 pr-3">Жалобы</th>
-            <th className="py-2 pr-3"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {q.data.map((s) => (
-            <tr key={s.id} className="border-t border-line">
-              <td className="py-2 pr-3">
-                <a href={`/${s.slug}`} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
-                  {s.name}
-                </a>
-                {/* Модераторская блокировка живёт в status, неоплата —
-                    в billing_state. Раньше метка смотрела только на второе,
-                    и заблокированный модератором магазин выглядел обычным. */}
-                {s.status === 'suspended' && (
-                  <span className="ml-2 badge badge--warn">заблокирован</span>
-                )}
-                {s.status !== 'suspended' && s.billing_state === 'suspended' && (
-                  <span className="ml-2 badge badge--warn">скрыт за неоплату</span>
-                )}
-              </td>
-              <td className="py-2 pr-3 text-ink-2">{s.email}</td>
-              <td className="py-2 pr-3 text-ink-2">{PLAN_NAMES[s.plan]}</td>
-              <td className="py-2 pr-3 text-ink-2">{s.photos}</td>
-              <td className="py-2 pr-3 text-ink-2">{formatBytes(s.storage_used)}</td>
-              <td className={`py-2 pr-3 ${s.complaints > 0 ? 'font-medium text-danger' : 'text-ink-3'}`}>
-                {s.complaints}
-              </td>
-              <td className="py-2 pr-3">
-                {s.status === 'suspended' && (
-                  <button
-                    onClick={() => unsuspend.mutate(s.id)}
-                    disabled={unsuspend.isPending}
-                    className="btn btn--ghost btn--sm"
-                  >
-                    Разблокировать
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {q.isPending ? (
+        <p className="text-ink-2">Загрузка…</p>
+      ) : q.isError ? (
+        <p className="text-danger" role="alert">Не удалось загрузить продавцов.</p>
+      ) : q.data.length === 0 ? (
+        <p className="text-ink-2">{filter ? 'Продавцы не найдены.' : 'Продавцов пока нет.'}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-ink-2">
+              <tr>
+                <th className="py-2 pr-3">Магазин</th>
+                <th className="py-2 pr-3">Почта</th>
+                <th className="py-2 pr-3">Тариф</th>
+                <th className="py-2 pr-3">Фото</th>
+                <th className="py-2 pr-3">Место</th>
+                <th className="py-2 pr-3">Жалобы</th>
+                <th className="py-2 pr-3"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.data.map((s) => (
+                <tr key={s.id} className="border-t border-line">
+                  <td className="py-2 pr-3">
+                    <a href={`/${s.slug}`} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+                      {s.name}
+                    </a>
+                    {/* Модераторская блокировка живёт в status, неоплата —
+                        в billing_state. Раньше метка смотрела только на второе,
+                        и заблокированный модератором магазин выглядел обычным. */}
+                    {s.status === 'suspended' && (
+                      <span className="ml-2 badge badge--warn">заблокирован</span>
+                    )}
+                    {s.status !== 'suspended' && s.billing_state === 'suspended' && (
+                      <span className="ml-2 badge badge--warn">скрыт за неоплату</span>
+                    )}
+                  </td>
+                  <td className="py-2 pr-3 text-ink-2">{s.email}</td>
+                  <td className="py-2 pr-3 text-ink-2">
+                    {PLAN_NAMES[s.plan]}
+                    {s.paid_until && (
+                      <span className="block whitespace-nowrap">до {new Date(s.paid_until).toLocaleDateString('ru-RU')}</span>
+                    )}
+                  </td>
+                  <td className="py-2 pr-3 text-ink-2">{s.photos}</td>
+                  <td className="py-2 pr-3 text-ink-2">{formatBytes(s.storage_used)}</td>
+                  <td className={`py-2 pr-3 ${s.complaints > 0 ? 'font-medium text-danger' : 'text-ink-3'}`}>
+                    {s.complaints}
+                  </td>
+                  <td className="py-2 pr-3">
+                    {s.status === 'active' && (s.paid_until ? Date.parse(s.paid_until) <= q.dataUpdatedAt : s.plan === 'free') && (
+                      <button
+                        className="btn btn--ghost btn--sm whitespace-nowrap"
+                        onClick={() => {
+                          setGrantDone('')
+                          setGrantFor(s)
+                        }}
+                      >
+                        Выдать подписку
+                      </button>
+                    )}
+                    {s.status === 'suspended' && (
+                      <button
+                        onClick={() => unsuspend.mutate(s.id)}
+                        disabled={unsuspend.isPending}
+                        className="btn btn--ghost btn--sm"
+                      >
+                        Разблокировать
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {grantFor && (
+        <GrantSubscriptionDialog
+          shop={grantFor}
+          onClose={() => setGrantFor(null)}
+          onGranted={() => {
+            setGrantFor(null)
+            setGrantDone(`Подписка выдана для «${grantFor.name}».`)
+            void queryClient.invalidateQueries({ queryKey: ['admin', 'shops'] })
+            void queryClient.invalidateQueries({ queryKey: ['shops'] })
+            void queryClient.invalidateQueries({ queryKey: ['billing', grantFor.id] })
+          }}
+        />
+      )}
     </div>
+  )
+}
+
+const grantPlans = ['standard', 'pro', 'business'] as const
+type GrantPlan = (typeof grantPlans)[number]
+
+function GrantSubscriptionDialog({ shop, onClose, onGranted }: { shop: AdminShop; onClose: () => void; onGranted: () => void }) {
+  const [plan, setPlan] = useState<GrantPlan>('standard')
+  const [days, setDays] = useState('30')
+  const grant = useMutation({
+    mutationFn: () => api.adminGrantSubscription(shop.id, plan, Number(days)),
+    onSuccess: onGranted,
+  })
+  const backdrop = useDialogClose(() => { if (!grant.isPending) onClose() })
+  return (
+    <Portal>
+      <div className="modal__back" role="dialog" aria-modal="true" aria-label="Выдать подписку" {...backdrop}>
+        <form className="modal modal--sm" onSubmit={(event) => {
+          event.preventDefault()
+          if (!grant.isPending) grant.mutate()
+        }}>
+          <div className="modal__head"><h2>Выдать подписку</h2></div>
+          <div className="modal__body">
+            <p>«{shop.name}» · /{shop.slug}</p>
+            <label className="field !mb-0">
+              <span>Тариф</span>
+              <select className="inp" value={plan} onChange={(event) => setPlan(event.currentTarget.value as GrantPlan)} disabled={grant.isPending} autoFocus>
+                {grantPlans.map((id) => <option key={id} value={id}>{PLAN_NAMES[id]}</option>)}
+              </select>
+            </label>
+            <label className="field !mb-0">
+              <span>Срок в днях</span>
+              <input className="inp" type="number" min={1} max={365} step={1} required value={days}
+                onChange={(event) => setDays(event.currentTarget.value)} disabled={grant.isPending} />
+            </label>
+            <ActionError of={[grant]} />
+          </div>
+          <div className="modal__foot">
+            <button type="button" className="btn btn--ghost" onClick={onClose} disabled={grant.isPending}>Отмена</button>
+            <button type="submit" className="btn btn--primary" disabled={grant.isPending}>
+              {grant.isPending ? 'Выдаём…' : 'Выдать без оплаты'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </Portal>
   )
 }

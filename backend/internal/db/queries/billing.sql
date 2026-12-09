@@ -191,9 +191,9 @@ SET status = $2, updated_at = now()
 WHERE provider_payment_id = $1 AND status = 'pending'
 RETURNING *;
 
--- name: SetShopPaid :exec
+-- name: SetShopPlanPeriod :exec
 UPDATE shops
-SET plan = $2, billing_state = 'ok', paid_until = $3, updated_at = now()
+SET plan = $2, billing_state = 'ok', paid_until = $3, admin_granted = $4, updated_at = now()
 WHERE id = $1;
 
 -- Лимит фото тарифа: слот занимают все фото, кроме failed.
@@ -220,7 +220,7 @@ WHERE shops.id = $1 AND shops.plan = 'free' AND shops.trial_ends_at IS NULL
 -- витрина работает, контент остаётся.
 -- name: ExpirePaidShops :many
 UPDATE shops
-SET plan = 'free', paid_until = NULL, updated_at = now()
+SET plan = 'free', paid_until = NULL, admin_granted = false, updated_at = now()
 WHERE plan <> 'free' AND paid_until IS NOT NULL AND paid_until < now()
 RETURNING id, slug, name, owner_id;
 

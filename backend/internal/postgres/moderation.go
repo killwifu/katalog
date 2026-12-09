@@ -129,13 +129,13 @@ func (s Moderation) Overview(ctx context.Context) (moderation.Overview, error) {
 	return moderation.Overview(row), err
 }
 
-func (s Moderation) ListShops(ctx context.Context, limit int32) ([]moderation.ShopSummary, error) {
-	rows, err := s.Catalog.q.AdminListShops(ctx, limit)
+func (s Moderation) ListShops(ctx context.Context, limit int32, search string) ([]moderation.ShopSummary, error) {
+	rows, err := s.Catalog.q.AdminListShops(ctx, db.AdminListShopsParams{ShopLimit: limit, Search: search})
 	return projectRows(rows, err, func(row db.AdminListShopsRow) moderation.ShopSummary {
 		return moderation.ShopSummary{
 			ID: row.ID, Slug: row.Slug, Name: row.Name, Email: row.Email, Plan: string(row.Plan),
 			Status: string(row.Status), BillingState: string(row.BillingState), StorageUsed: row.StorageUsed,
-			Photos: row.Photos, Complaints: row.Complaints,
+			Photos: row.Photos, Complaints: row.Complaints, PaidUntil: optionalTime(row.PaidUntil),
 		}
 	})
 }
