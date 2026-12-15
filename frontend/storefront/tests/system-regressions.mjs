@@ -145,29 +145,53 @@ function findElement(node, predicate) {
   }
 }
 
-const tests = [
-  ['retrying a failed lightbox image reloads both variants without losing the media revision', () => {
-    const states = []
-    let index = 0
-    const { PhotoLightbox } = load('components/PhotoLightbox.tsx', {
-      react: {
-        useState: (initial) => {
-          const slot = index++
-          if (!(slot in states)) states[slot] = initial
-          return [states[slot], (value) => { states[slot] = value }]
-        },
-        useRef: () => ({ current: null }),
-        useEffect: () => {},
-        useCallback: (fn) => fn,
+const lightboxUrls = { medium: '/media/medium.webp?v=7', large: '/media/large.webp?v=7' }
+
+function lightboxFixture() {
+  const states = []
+  let index = 0
+  const { PhotoLightbox } = load('components/PhotoLightbox.tsx', {
+    react: {
+      useState: (initial) => {
+        const slot = index++
+        if (!(slot in states)) states[slot] = initial
+        return [states[slot], (value) => { states[slot] = value }]
       },
-      '@/lib/links': buyerLinks,
-      './Toast': { useToast: () => [null, () => {}] },
-    }, { location: new URL('https://vuad.test/shop/album') })
-    const urls = { medium: '/media/medium.webp?v=7', large: '/media/large.webp?v=7' }
-    const render = () => {
-      index = 0
-      return PhotoLightbox({ shop: {}, photos: [{ id: 'photo', caption: '', urls }], index: 0, total: 1 })
-    }
+      useRef: () => ({ current: null }),
+      useEffect: () => {},
+      useCallback: (fn) => fn,
+    },
+    '@/lib/links': buyerLinks,
+    './Toast': { useToast: () => [null, () => {}] },
+  }, { location: new URL('https://vuad.test/shop/album') })
+  return () => {
+    index = 0
+    return PhotoLightbox({ shop: {}, photos: [{ id: 'photo', caption: '', urls: lightboxUrls }], index: 0, total: 1 })
+  }
+}
+
+const tests = [
+  ['lightbox zoom ignores empty margins and follows taps on the photo', () => {
+    const render = lightboxFixture()
+    const image = () => findElement(render(), ({ type }) => type === 'img').props
+    const tap = (clientX, clientY, naturalWidth, naturalHeight) => image().onClick({
+      clientX, clientY,
+      currentTarget: {
+        naturalWidth, naturalHeight,
+        getBoundingClientRect: () => ({ left: 0, top: 60, width: 400, height: 600 }),
+      },
+    })
+    tap(200, 80, 160, 90)
+    tap(10, 360, 90, 160)
+    assert.equal(image().className, undefined)
+    tap(100, 360, 160, 90)
+    assert.equal(image().style.transformOrigin, '25% 50%')
+    tap(100, 360, 160, 90)
+    assert.equal(image().className, undefined)
+  }],
+  ['retrying a failed lightbox image reloads both variants without losing the media revision', () => {
+    const render = lightboxFixture()
+    const urls = lightboxUrls
     findElement(render(), ({ type }) => type === 'img').props.onError()
     findElement(render(), ({ props }) => props.className?.includes('photo-retry')).props.onClick()
     const image = findElement(render(), ({ type }) => type === 'img').props

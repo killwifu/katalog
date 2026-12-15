@@ -182,8 +182,15 @@ export function PhotoLightbox({
           style={zoom ? { transformOrigin: zoom } : undefined}
           onClick={(e) => {
             if (zoom) return setZoom(null)
-            const r = e.currentTarget.getBoundingClientRect()
-            setZoom(`${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`)
+            const img = e.currentTarget
+            const r = img.getBoundingClientRect()
+            const x = e.clientX - r.left
+            const y = e.clientY - r.top
+            // Ignore taps in the margins left by object-fit: contain.
+            const scale = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight)
+            if (Math.abs(x - r.width / 2) > img.naturalWidth * scale / 2 ||
+                Math.abs(y - r.height / 2) > img.naturalHeight * scale / 2) return
+            setZoom(`${(x / r.width) * 100}% ${(y / r.height) * 100}%`)
           }}
         />}
         {total > 1 && (
