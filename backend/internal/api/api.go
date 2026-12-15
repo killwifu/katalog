@@ -42,7 +42,10 @@ type API struct {
 	Logos        *uploads.Logos
 	PingPostgres func(context.Context) error
 	PingRedis    func(context.Context) error
-	RateLimits   interface {
+
+	CountPresentationClick func(context.Context) error
+
+	RateLimits interface {
 		Increment(context.Context, string, string, time.Time) (int64, error)
 	}
 	Billing *billing.Service
@@ -97,6 +100,8 @@ func (a *API) Router() http.Handler {
 		// Вебхук ЮKassa: без сессии; подлинность проверяется запросом
 		// статуса платежа к самой ЮKassa (см. handleYooKassaWebhook).
 		r.Post("/billing/webhooks/yookassa", a.handleYooKassaWebhook)
+
+		r.With(a.rateLimit("presentation", a.Cfg.PublicRateLimit)).Get("/p/{code}", a.handlePresentation)
 
 		// Auth: с rate-limit (Redis) по IP.
 		r.Group(func(r chi.Router) {

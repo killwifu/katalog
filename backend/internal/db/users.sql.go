@@ -13,20 +13,21 @@ import (
 )
 
 const createOAuthUser = `-- name: CreateOAuthUser :one
-INSERT INTO users (email, email_verified_at, registration_consents)
-VALUES ($1, now(), $2)
-RETURNING id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used
+INSERT INTO users (email, email_verified_at, registration_consents, presentation_pro)
+VALUES ($1, now(), $2, $3)
+RETURNING id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used, presentation_pro
 `
 
 type CreateOAuthUserParams struct {
 	Email                *string `json:"email"`
 	RegistrationConsents []byte  `json:"registration_consents"`
+	PresentationPro      bool    `json:"presentation_pro"`
 }
 
 // Аккаунт, созданный входом через внешнего провайдера: почта провайдера
 // подтверждена им самим, пароля нет.
 func (q *Queries) CreateOAuthUser(ctx context.Context, arg CreateOAuthUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, createOAuthUser, arg.Email, arg.RegistrationConsents)
+	row := q.db.QueryRow(ctx, createOAuthUser, arg.Email, arg.RegistrationConsents, arg.PresentationPro)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -40,14 +41,15 @@ func (q *Queries) CreateOAuthUser(ctx context.Context, arg CreateOAuthUserParams
 		&i.Phone,
 		&i.RegistrationConsents,
 		&i.TrialUsed,
+		&i.PresentationPro,
 	)
 	return i, err
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (email, password_hash, tg_user_id, registration_consents)
-VALUES ($1, $2, $3, $4)
-RETURNING id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used
+INSERT INTO users (email, password_hash, tg_user_id, registration_consents, presentation_pro)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used, presentation_pro
 `
 
 type CreateUserParams struct {
@@ -55,6 +57,7 @@ type CreateUserParams struct {
 	PasswordHash         *string     `json:"password_hash"`
 	TgUserID             pgtype.Int8 `json:"tg_user_id"`
 	RegistrationConsents []byte      `json:"registration_consents"`
+	PresentationPro      bool        `json:"presentation_pro"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -63,6 +66,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.PasswordHash,
 		arg.TgUserID,
 		arg.RegistrationConsents,
+		arg.PresentationPro,
 	)
 	var i User
 	err := row.Scan(
@@ -77,6 +81,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Phone,
 		&i.RegistrationConsents,
 		&i.TrialUsed,
+		&i.PresentationPro,
 	)
 	return i, err
 }
@@ -115,7 +120,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
 }
 
 const getOAuthUserByEmail = `-- name: GetOAuthUserByEmail :one
-SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used FROM users
+SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used, presentation_pro FROM users
 WHERE email = $1
 FOR UPDATE
 `
@@ -135,12 +140,13 @@ func (q *Queries) GetOAuthUserByEmail(ctx context.Context, email *string) (User,
 		&i.Phone,
 		&i.RegistrationConsents,
 		&i.TrialUsed,
+		&i.PresentationPro,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used FROM users
+SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used, presentation_pro FROM users
 WHERE email = $1
 `
 
@@ -159,12 +165,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email *string) (User, erro
 		&i.Phone,
 		&i.RegistrationConsents,
 		&i.TrialUsed,
+		&i.PresentationPro,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used FROM users
+SELECT id, email, password_hash, tg_user_id, created_at, updated_at, role, email_verified_at, phone, registration_consents, trial_used, presentation_pro FROM users
 WHERE id = $1
 `
 
@@ -183,6 +190,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Phone,
 		&i.RegistrationConsents,
 		&i.TrialUsed,
+		&i.PresentationPro,
 	)
 	return i, err
 }

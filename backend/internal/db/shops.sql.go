@@ -12,6 +12,48 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activatePresentationPro = `-- name: ActivatePresentationPro :one
+UPDATE shops
+SET plan = 'pro', paid_until = now() + interval '20 days',
+    trial_ends_at = now() + interval '20 days', updated_at = now()
+WHERE id = $1 AND owner_id = $2 AND plan = 'free' AND trial_ends_at IS NULL
+RETURNING id, owner_id, slug, name, description, contacts, settings, status, plan, storage_used, created_at, updated_at, billing_state, paid_until, slug_changed_at, media_rev, trial_ends_at, logo_id, logo_upload_id, contact_publication, admin_granted
+`
+
+type ActivatePresentationProParams struct {
+	ID      uuid.UUID `json:"id"`
+	OwnerID uuid.UUID `json:"owner_id"`
+}
+
+func (q *Queries) ActivatePresentationPro(ctx context.Context, arg ActivatePresentationProParams) (Shop, error) {
+	row := q.db.QueryRow(ctx, activatePresentationPro, arg.ID, arg.OwnerID)
+	var i Shop
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Slug,
+		&i.Name,
+		&i.Description,
+		&i.Contacts,
+		&i.Settings,
+		&i.Status,
+		&i.Plan,
+		&i.StorageUsed,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.BillingState,
+		&i.PaidUntil,
+		&i.SlugChangedAt,
+		&i.MediaRev,
+		&i.TrialEndsAt,
+		&i.LogoID,
+		&i.LogoUploadID,
+		&i.ContactPublication,
+		&i.AdminGranted,
+	)
+	return i, err
+}
+
 const addShopStorageUsed = `-- name: AddShopStorageUsed :exec
 UPDATE shops
 SET storage_used = greatest(storage_used + $2, 0), updated_at = now()
@@ -94,6 +136,19 @@ UPDATE shops SET media_rev = media_rev + 1 WHERE id = $1
 func (q *Queries) BumpShopMediaRev(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, bumpShopMediaRev, id)
 	return err
+}
+
+const claimPresentationPro = `-- name: ClaimPresentationPro :execrows
+UPDATE users SET trial_used = true
+WHERE id = $1 AND presentation_pro AND NOT trial_used
+`
+
+func (q *Queries) ClaimPresentationPro(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, claimPresentationPro, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const countShopsByOwner = `-- name: CountShopsByOwner :one

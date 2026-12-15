@@ -64,9 +64,22 @@ func (s *Catalog) CreateShop(ctx context.Context, ownerID uuid.UUID, in catalog.
 		OwnerID: ownerID, Slug: in.Slug, Name: in.Name,
 		Description: in.Description, Contacts: in.Contacts, Settings: []byte(`{}`),
 	})
-	if err == nil {
-		err = tx.Commit(ctx)
+	if err != nil {
+		return catalog.Shop{}, catalogError(err)
 	}
+	if count == 0 {
+		claimed, err := q.ClaimPresentationPro(ctx, ownerID)
+		if err != nil {
+			return catalog.Shop{}, fmt.Errorf("claim presentation trial: %w", err)
+		}
+		if claimed == 1 {
+			row, err = q.ActivatePresentationPro(ctx, db.ActivatePresentationProParams{ID: row.ID, OwnerID: ownerID})
+			if err != nil {
+				return catalog.Shop{}, fmt.Errorf("activate presentation trial: %w", err)
+			}
+		}
+	}
+	err = tx.Commit(ctx)
 	return projectShop(row), catalogError(err)
 }
 

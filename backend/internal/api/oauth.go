@@ -45,7 +45,7 @@ func (a *API) handleOAuthStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		consents := identity.RegistrationChoices(req.registrationChoices)
-		intent, choices = identity.SignupIntent(req.signupIntent), &consents
+		intent, choices = req.toDomain(), &consents
 	} else if q.Get("link") == "1" {
 		cookie, err := r.Cookie(sessionCookie)
 		if err == nil {
@@ -57,6 +57,7 @@ func (a *API) handleOAuthStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	intent.PresentationPro = presentationEligible(r)
 	start, err := a.Identity.BeginOAuth(r.Context(), name, intent, choices, linkUser)
 	if err != nil {
 		a.writeProblem(w, "begin oauth", err)
@@ -114,6 +115,9 @@ func (a *API) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		a.setOAuthSignupCookie(w, result.SignupToken, int(identity.OAuthStateTTL.Seconds()))
 		http.Redirect(w, r, "/app/register?oauth_signup=1", http.StatusFound)
 	default:
+		if result.Intent.PresentationPro {
+			a.setPresentationCookie(w, "", -1)
+		}
 		a.setSessionCookies(w, result.Session)
 		http.Redirect(w, r, oauthCabinetURL(result.Intent), http.StatusFound)
 	}
@@ -181,6 +185,9 @@ func (a *API) handleOAuthComplete(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.writeProblem(w, "complete oauth signup", err)
 		return
+	}
+	if result.Intent.PresentationPro {
+		a.setPresentationCookie(w, "", -1)
 	}
 	a.setSessionCookies(w, result.Session)
 	writeJSON(w, http.StatusOK, map[string]string{"redirect_url": oauthCabinetURL(result.Intent)})

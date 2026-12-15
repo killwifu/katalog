@@ -47,21 +47,21 @@ func (s identityQueries) FindOAuthUserByEmail(ctx context.Context, email string)
 	return identityUser(row), repoError(err)
 }
 
-func (s identityQueries) CreateUser(ctx context.Context, email, passwordHash string, receipt identity.RegistrationReceipt) (identity.User, error) {
+func (s identityQueries) CreateUser(ctx context.Context, email, passwordHash string, receipt identity.RegistrationReceipt, presentationPro bool) (identity.User, error) {
 	data, err := json.Marshal(receipt)
 	if err != nil {
 		return identity.User{}, fmt.Errorf("encode registration consents: %w", err)
 	}
-	row, err := s.q.CreateUser(ctx, db.CreateUserParams{Email: &email, PasswordHash: &passwordHash, RegistrationConsents: data})
+	row, err := s.q.CreateUser(ctx, db.CreateUserParams{Email: &email, PasswordHash: &passwordHash, RegistrationConsents: data, PresentationPro: presentationPro})
 	return identityUser(row), identityEmailError(err)
 }
 
-func (s identityQueries) CreateOAuthUser(ctx context.Context, email *string, receipt identity.RegistrationReceipt) (identity.User, error) {
+func (s identityQueries) CreateOAuthUser(ctx context.Context, email *string, receipt identity.RegistrationReceipt, presentationPro bool) (identity.User, error) {
 	data, err := json.Marshal(receipt)
 	if err != nil {
 		return identity.User{}, fmt.Errorf("encode registration consents: %w", err)
 	}
-	row, err := s.q.CreateOAuthUser(ctx, db.CreateOAuthUserParams{Email: email, RegistrationConsents: data})
+	row, err := s.q.CreateOAuthUser(ctx, db.CreateOAuthUserParams{Email: email, RegistrationConsents: data, PresentationPro: presentationPro})
 	return identityUser(row), err
 }
 

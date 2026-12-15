@@ -60,7 +60,7 @@ type Repository interface {
 	IdentityLinks
 	FindUser(ctx context.Context, id uuid.UUID) (User, error)
 	FindUserByEmail(ctx context.Context, email string) (User, error)
-	CreateUser(ctx context.Context, email, passwordHash string, receipt RegistrationReceipt) (User, error)
+	CreateUser(ctx context.Context, email, passwordHash string, receipt RegistrationReceipt, presentationPro bool) (User, error)
 	ListIdentities(ctx context.Context, userID uuid.UUID) ([]ProviderIdentity, error)
 	ListOwnerShops(ctx context.Context, userID uuid.UUID) ([]AccountShop, error)
 	UpdatePhone(ctx context.Context, userID uuid.UUID, phone *string) error
@@ -83,7 +83,7 @@ type OAuthSignup interface {
 	IdentityLinks
 	FindUser(ctx context.Context, id uuid.UUID) (User, error)
 	FindOAuthUserByEmail(ctx context.Context, email string) (User, error)
-	CreateOAuthUser(ctx context.Context, email *string, receipt RegistrationReceipt) (User, error)
+	CreateOAuthUser(ctx context.Context, email *string, receipt RegistrationReceipt, presentationPro bool) (User, error)
 	VerifyUserDropPassword(ctx context.Context, userID uuid.UUID, receipt RegistrationReceipt) error
 }
 
