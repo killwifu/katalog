@@ -11,7 +11,7 @@ func (a *API) handleResendVerification(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &intent) {
 		return
 	}
-	err := a.Identity.ResendVerification(r.Context(), userID(r), identity.SignupIntent(intent))
+	err := a.Identity.ResendVerification(r.Context(), userID(r), intent.toDomain())
 	a.authNoContent(w, "resend verification", err)
 }
 

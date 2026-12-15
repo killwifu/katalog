@@ -1,6 +1,6 @@
 -- name: CreateUser :one
-INSERT INTO users (email, password_hash, tg_user_id, registration_consents)
-VALUES ($1, $2, $3, $4)
+INSERT INTO users (email, password_hash, tg_user_id, registration_consents, presentation_pro)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
 -- name: GetUserByID :one
@@ -23,8 +23,8 @@ WHERE id = $1;
 -- Аккаунт, созданный входом через внешнего провайдера: почта провайдера
 -- подтверждена им самим, пароля нет.
 -- name: CreateOAuthUser :one
-INSERT INTO users (email, email_verified_at, registration_consents)
-VALUES ($1, now(), $2)
+INSERT INTO users (email, email_verified_at, registration_consents, presentation_pro)
+VALUES ($1, now(), $2, $3)
 RETURNING *;
 
 -- name: GetOAuthUserByEmail :one

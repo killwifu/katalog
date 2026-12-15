@@ -46,6 +46,29 @@ paths:
                   status:
                     type: string
 
+  /api/v1/p/{code}:
+    get:
+      operationId: openPresentationOffer
+      summary: Переход из презентации на регистрацию с 20 днями PRO для первой витрины нового аккаунта
+      security: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '302':
+          description: Переход на /app/register. HttpOnly cookie действует 24 часа до регистрации.
+          headers:
+            Location:
+              schema: { type: string }
+            Set-Cookie:
+              schema: { type: string }
+        '404':
+          description: Неизвестный код
+        '429':
+          description: Слишком много запросов
+
   /api/v1/auth/register:
     post:
       operationId: register

@@ -788,6 +788,7 @@ type User struct {
 	Phone                *string            `json:"phone"`
 	RegistrationConsents []byte             `json:"registration_consents"`
 	TrialUsed            bool               `json:"trial_used"`
+	PresentationPro      bool               `json:"presentation_pro"`
 }
 
 type UserIdentity struct {

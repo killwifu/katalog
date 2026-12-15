@@ -68,13 +68,18 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	intent := req.toDomain()
+	intent.PresentationPro = presentationEligible(r)
 	result, err := a.Identity.Register(r.Context(), identity.RegisterInput{
 		Email: req.Email, Password: req.Password,
-		Intent: identity.SignupIntent(req.signupIntent), Choices: identity.RegistrationChoices(req.registrationChoices),
+		Intent: intent, Choices: identity.RegistrationChoices(req.registrationChoices),
 	})
 	if err != nil {
 		a.writeProblem(w, "register", err)
 		return
+	}
+	if intent.PresentationPro {
+		a.setPresentationCookie(w, "", -1)
 	}
 	a.setSessionCookies(w, result.Token)
 	writeJSON(w, http.StatusCreated, toUserResponse(result.User))

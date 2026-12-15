@@ -106,3 +106,14 @@ UPDATE shops SET logo_upload_id = $2 WHERE id = $1;
 -- name: ApplyShopLogoUpload :execrows
 UPDATE shops SET logo_id = $2, logo_upload_id = NULL, updated_at = now()
 WHERE id = $1 AND logo_upload_id = $2;
+
+-- name: ClaimPresentationPro :execrows
+UPDATE users SET trial_used = true
+WHERE id = $1 AND presentation_pro AND NOT trial_used;
+
+-- name: ActivatePresentationPro :one
+UPDATE shops
+SET plan = 'pro', paid_until = now() + interval '20 days',
+    trial_ends_at = now() + interval '20 days', updated_at = now()
+WHERE id = $1 AND owner_id = $2 AND plan = 'free' AND trial_ends_at IS NULL
+RETURNING *;

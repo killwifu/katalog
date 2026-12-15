@@ -144,7 +144,7 @@ func (s *Service) FinishOAuth(ctx context.Context, input OAuthCallbackInput) (OA
 		return OAuthCallback{Linking: true}, s.linkOAuth(ctx, state.Provider, profile, state.LinkUser)
 	}
 
-	user, err := s.oauthUser(ctx, state.Provider, profile, state.Consent)
+	user, err := s.oauthUser(ctx, state.Provider, profile, state.Consent, state.Intent.PresentationPro)
 	if errors.Is(err, errConsentNeeded) {
 		token, err := s.Credentials.NewToken()
 		if err != nil {
@@ -187,7 +187,7 @@ func (s *Service) CompleteOAuthSignup(ctx context.Context, token string, choices
 		return result, fmt.Errorf("load oauth signup: %w", err)
 	}
 	receipt := choices.receipt(pending.Provider, "")
-	user, err := s.oauthUser(ctx, pending.Provider, pending.Profile, &receipt)
+	user, err := s.oauthUser(ctx, pending.Provider, pending.Profile, &receipt, pending.Intent.PresentationPro)
 	if err != nil {
 		return result, fmt.Errorf("complete oauth signup: %w", err)
 	}
@@ -228,7 +228,7 @@ func (s *Service) linkOAuth(ctx context.Context, provider string, profile OAuthP
 	return nil
 }
 
-func (s *Service) oauthUser(ctx context.Context, provider string, profile OAuthProfile, consent *RegistrationReceipt) (User, error) {
+func (s *Service) oauthUser(ctx context.Context, provider string, profile OAuthProfile, consent *RegistrationReceipt, presentationPro bool) (User, error) {
 	provider = oauthIdentityProvider(provider)
 	uid, err := s.Repository.FindIdentity(ctx, provider, profile.Subject)
 	if err == nil {
@@ -261,7 +261,7 @@ func (s *Service) oauthUser(ctx context.Context, provider string, profile OAuthP
 			receipt.Email = email
 			var err error
 			if newUser {
-				user, err = tx.CreateOAuthUser(ctx, emailPtr, receipt)
+				user, err = tx.CreateOAuthUser(ctx, emailPtr, receipt, presentationPro)
 				if err != nil {
 					return fmt.Errorf("create user: %w", err)
 				}

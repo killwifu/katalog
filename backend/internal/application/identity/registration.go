@@ -48,9 +48,10 @@ func (c RegistrationChoices) receipt(source, email string) RegistrationReceipt {
 
 // SignupIntent carries the chosen plan across registration and email confirmation.
 type SignupIntent struct {
-	Plan   string `json:"plan,omitempty"`
-	Period string `json:"period,omitempty"`
-	Trial  bool   `json:"trial,omitempty"`
+	PresentationPro bool   `json:"presentation_pro,omitempty"`
+	Plan            string `json:"plan,omitempty"`
+	Period          string `json:"period,omitempty"`
+	Trial           bool   `json:"trial,omitempty"`
 }
 
 func (i SignupIntent) PlanQuery() string {

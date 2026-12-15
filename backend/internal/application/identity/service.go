@@ -58,7 +58,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (Authentica
 	if err != nil {
 		return Authenticated{}, fmt.Errorf("hash password: %w", err)
 	}
-	user, err := s.Repository.CreateUser(ctx, email, hash, input.Choices.receipt("email", email))
+	user, err := s.Repository.CreateUser(ctx, email, hash, input.Choices.receipt("email", email), input.Intent.PresentationPro)
 	if errors.Is(err, ErrEmailTaken) {
 		return Authenticated{}, emailTaken
 	}
