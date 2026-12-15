@@ -84,3 +84,57 @@ func TestPresentationOAuth(t *testing.T) {
 		t.Fatalf("existing user: %+v", b)
 	}
 }
+
+func TestPresentationAdminStats(t *testing.T) {
+	const path = "/api/v1/admin/overview"
+	admin := newClient(t)
+	admin.mustJSON("GET", path, nil, http.StatusUnauthorized, nil)
+	u := registerUser(admin)
+	admin.mustJSON("GET", path, nil, http.StatusNotFound, nil)
+	makeAdmin(t, u.ID)
+	type stats struct {
+		Clicks        *int64 `json:"presentation_clicks"`
+		Visitors      *int64 `json:"presentation_visitors"`
+		Registrations *int64 `json:"presentation_registrations"`
+	}
+	read := func() stats {
+		t.Helper()
+		var s stats
+		admin.mustJSON("GET", path, nil, http.StatusOK, &s)
+		if s.Clicks == nil || s.Visitors == nil || s.Registrations == nil {
+			t.Fatalf("missing stats: %+v", s)
+		}
+		return s
+	}
+	base := read()
+	check := func(clicks, visitors, registrations int64) {
+		t.Helper()
+		s := read()
+		dc, dv, dr := *s.Clicks-*base.Clicks, *s.Visitors-*base.Visitors, *s.Registrations-*base.Registrations
+		if dc != clicks || dv != visitors || dr != registrations {
+			t.Fatalf("got +%d clicks +%d visitors +%d registrations, want +%d +%d +%d", dc, dv, dr, clicks, visitors, registrations)
+		}
+	}
+	c := newClient(t)
+	c.mustJSON("GET", "/api/v1/p/invalid", nil, 404, nil)
+	registerUser(newClient(t))
+	check(0, 0, 0)
+	openPresentation(t, c)
+	openPresentation(t, c)
+	var user userJSON
+	c.mustJSON("POST", "/api/v1/auth/register", registrationPayload(uniqueEmail(), "password123"), http.StatusCreated, &user)
+	check(2, 1, 0)
+	mustExec(t, "UPDATE users SET email_verified_at=now() WHERE id=$1", user.ID)
+	check(2, 1, 1)
+	openPresentation(t, c)
+	check(3, 1, 1)
+	other := newClient(t)
+	openPresentation(t, other)
+	email := uniqueEmail()
+	choices := map[string]any{"offer_accepted": true}
+	oauthLogin(t, other, "yandex", "", email, email, choices)
+	check(4, 2, 2)
+	openPresentation(t, other)
+	oauthLogin(t, other, "yandex", "", email, email, choices)
+	check(5, 2, 2)
+}

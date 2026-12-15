@@ -43,7 +43,10 @@ type API struct {
 	PingPostgres func(context.Context) error
 	PingRedis    func(context.Context) error
 
-	CountPresentationClick func(context.Context) error
+	Presentation interface {
+		Record(context.Context, bool) error
+		Counts(context.Context) (int64, int64, error)
+	}
 
 	RateLimits interface {
 		Increment(context.Context, string, string, time.Time) (int64, error)

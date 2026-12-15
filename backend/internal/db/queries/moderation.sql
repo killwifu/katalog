@@ -110,7 +110,8 @@ SELECT
     (SELECT count(*) FROM shops WHERE billing_state = 'suspended')::bigint  AS suspended_shops,
     (SELECT count(*) FROM photos WHERE status = 'ready')::bigint            AS ready_photos,
     (SELECT count(*) FROM complaints WHERE status = 'open')::bigint         AS open_complaints,
-    (SELECT coalesce(sum(storage_used), 0) FROM shops)::bigint              AS storage_used;
+    (SELECT coalesce(sum(storage_used), 0) FROM shops)::bigint              AS storage_used,
+    (SELECT count(*) FROM users WHERE presentation_pro AND email_verified_at IS NOT NULL)::bigint AS presentation_registrations;
 
 -- Список продавцов с историей жалоб: модератору важно видеть, первый это
 -- случай или система (kit), поэтому сортировка по числу жалоб.

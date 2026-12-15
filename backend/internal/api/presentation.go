@@ -18,8 +18,14 @@ func (a *API) handlePresentation(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "not_found", "unknown offer")
 		return
 	}
-	if err := a.CountPresentationClick(r.Context()); err != nil {
+	// A separate marker survives signup, without storing a browser identifier.
+	const seenCookie = "vuad_pro20_seen"
+	seen, err := r.Cookie(seenCookie)
+	firstVisit := err != nil || seen.Value != "1"
+	if err := a.Presentation.Record(r.Context(), firstVisit); err != nil {
 		a.Log.Warn("count presentation click", "error", err)
+	} else if firstVisit {
+		http.SetCookie(w, &http.Cookie{Name: seenCookie, Value: "1", Path: "/api/v1/p/" + presentationCode, MaxAge: 365 * 86400, HttpOnly: true, Secure: a.Cfg.CookieSecure, SameSite: http.SameSiteLaxMode})
 	}
 	a.setPresentationCookie(w, presentationCode, 86400)
 	http.Redirect(w, r, "/app/register", http.StatusFound)

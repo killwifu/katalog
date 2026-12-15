@@ -615,6 +615,9 @@ export const api = {
       suspended_shops: number
       ready_photos: number
       open_complaints: number
+      presentation_clicks: number | null
+      presentation_visitors: number | null
+      presentation_registrations: number
       storage_used: number
     }>('GET', '/admin/overview'),
   adminListShops: (search: string) =>

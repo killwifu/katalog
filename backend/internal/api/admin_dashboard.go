@@ -14,12 +14,22 @@ func (a *API) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, "admin overview", err)
 		return
 	}
+	var clicks, visitors *int64
+	total, unique, err := a.Presentation.Counts(r.Context())
+	if err != nil {
+		a.Log.Warn("read presentation counts", "error", err)
+	} else {
+		clicks, visitors = &total, &unique
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"active_shops":    row.ActiveShops,
-		"suspended_shops": row.SuspendedShops,
-		"ready_photos":    row.ReadyPhotos,
-		"open_complaints": row.OpenComplaints,
-		"storage_used":    row.StorageUsed,
+		"presentation_clicks":        clicks,
+		"presentation_visitors":      visitors,
+		"presentation_registrations": row.PresentationRegistrations,
+		"active_shops":               row.ActiveShops,
+		"suspended_shops":            row.SuspendedShops,
+		"ready_photos":               row.ReadyPhotos,
+		"open_complaints":            row.OpenComplaints,
+		"storage_used":               row.StorageUsed,
 	})
 }
 

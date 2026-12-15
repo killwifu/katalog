@@ -2,7 +2,6 @@
 package bootstrap
 
 import (
-	"context"
 	"log/slog"
 
 	"github.com/hibiken/asynq"
@@ -52,8 +51,8 @@ func (d API) Build(cfg config.Config) *api.API {
 
 	return &api.API{
 		Cfg: cfg, Log: d.Log, PublicLatency: api.NewHistogram(),
-		CountPresentationClick: func(ctx context.Context) error { return d.Redis.Incr(ctx, "presentation:pro20:clicks").Err() },
-		PingPostgres:           d.Postgres.Ping, PingRedis: rateLimits.Ping, RateLimits: rateLimits,
+		Presentation: rediscache.Presentation{Client: d.Redis},
+		PingPostgres: d.Postgres.Ping, PingRedis: rateLimits.Ping, RateLimits: rateLimits,
 
 		Identity: &identity.Service{
 			Repository: postgres.NewIdentity(d.Postgres), Credentials: auth.NewCredentials(),
