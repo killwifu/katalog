@@ -2577,12 +2577,21 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [active_shops, suspended_shops, ready_photos, open_complaints, storage_used]
+                required: [active_shops, suspended_shops, ready_photos, open_complaints, storage_used, presentation_clicks, presentation_visitors, presentation_registrations]
                 properties:
                   active_shops: { type: integer }
                   suspended_shops: { type: integer }
                   ready_photos: { type: integer }
                   open_complaints: { type: integer }
+                  presentation_clicks:
+                    type: [integer, "null"]
+                    description: Все переходы по ссылке PRO. При ошибке счётчика возвращается null.
+                  presentation_visitors:
+                    type: [integer, "null"]
+                    description: Первые открытия в браузере по cookie с 16 декабря 2026 года. При ошибке счётчика возвращается null.
+                  presentation_registrations:
+                    type: integer
+                    description: Подтверждённые аккаунты, созданные по ссылке PRO, включая OAuth.
                   storage_used: { type: integer, format: int64 }
         "404":
           description: Не админ — админ-зона не раскрывается

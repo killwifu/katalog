@@ -59,11 +59,12 @@ type Shop struct {
 }
 
 type Overview struct {
-	ActiveShops    int64
-	SuspendedShops int64
-	ReadyPhotos    int64
-	OpenComplaints int64
-	StorageUsed    int64
+	ActiveShops               int64
+	SuspendedShops            int64
+	ReadyPhotos               int64
+	OpenComplaints            int64
+	StorageUsed               int64
+	PresentationRegistrations int64
 }
 
 type ShopSummary struct {

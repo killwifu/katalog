@@ -154,15 +154,17 @@ SELECT
     (SELECT count(*) FROM shops WHERE billing_state = 'suspended')::bigint  AS suspended_shops,
     (SELECT count(*) FROM photos WHERE status = 'ready')::bigint            AS ready_photos,
     (SELECT count(*) FROM complaints WHERE status = 'open')::bigint         AS open_complaints,
-    (SELECT coalesce(sum(storage_used), 0) FROM shops)::bigint              AS storage_used
+    (SELECT coalesce(sum(storage_used), 0) FROM shops)::bigint              AS storage_used,
+    (SELECT count(*) FROM users WHERE presentation_pro AND email_verified_at IS NOT NULL)::bigint AS presentation_registrations
 `
 
 type AdminPlatformOverviewRow struct {
-	ActiveShops    int64 `json:"active_shops"`
-	SuspendedShops int64 `json:"suspended_shops"`
-	ReadyPhotos    int64 `json:"ready_photos"`
-	OpenComplaints int64 `json:"open_complaints"`
-	StorageUsed    int64 `json:"storage_used"`
+	ActiveShops               int64 `json:"active_shops"`
+	SuspendedShops            int64 `json:"suspended_shops"`
+	ReadyPhotos               int64 `json:"ready_photos"`
+	OpenComplaints            int64 `json:"open_complaints"`
+	StorageUsed               int64 `json:"storage_used"`
+	PresentationRegistrations int64 `json:"presentation_registrations"`
 }
 
 // Сводка платформы для админки: один запрос вместо пяти счётчиков.
@@ -175,6 +177,7 @@ func (q *Queries) AdminPlatformOverview(ctx context.Context) (AdminPlatformOverv
 		&i.ReadyPhotos,
 		&i.OpenComplaints,
 		&i.StorageUsed,
+		&i.PresentationRegistrations,
 	)
 	return i, err
 }

@@ -380,6 +380,26 @@ function OverviewTab() {
           <div className="text-2xl font-semibold text-ink">{c.value}</div>
         </div>
       ))}
+      <section className="col-span-full rounded border border-line p-4">
+        <h2 className="font-semibold text-ink">Презентация · 20 дней PRO</h2>
+        <dl className="my-3 grid gap-3 sm:grid-cols-3">
+          {[
+            ['Все переходы', q.data.presentation_clicks],
+            ['Уникальные браузеры', q.data.presentation_visitors],
+            ['Завершённые регистрации', q.data.presentation_registrations],
+          ].map(([label, count]) => (
+            <div key={label}>
+              <dt className="text-sm text-ink-2">{label}</dt>
+              <dd className="text-2xl font-semibold text-ink">{count?.toLocaleString('ru-RU') ?? '—'}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-sm text-ink-2">
+          Переходы и регистрации считаются с запуска ссылки. Регистрация засчитывается после подтверждения почты или создания аккаунта через соцсеть.
+          Браузеры считаются по cookie с 16 декабря 2026 года. Один человек может использовать несколько браузеров.
+        </p>
+        {q.data.presentation_clicks === null && <p role="status">Счётчики переходов временно недоступны.</p>}
+      </section>
     </div>
   )
 }
